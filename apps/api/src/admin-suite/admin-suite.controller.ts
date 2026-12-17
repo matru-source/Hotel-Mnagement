@@ -3,12 +3,17 @@ import { JwtUserPayload, PERMISSION_CODES } from '@hrms/shared';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/permissions.decorator';
 import { AdminSuiteService } from './admin-suite.service';
+import {
+  ExtendStayDto,
+  ReasonDto,
+  ReviewApprovalDto,
+  SupervisorVerifyRoomDto,
+  UpdatePropertySettingsDto,
+} from './dto/admin-suite.dto';
 
 @Controller('properties/:propertyId')
 export class AdminSuiteController {
   constructor(private readonly adminSuite: AdminSuiteService) {}
-
-  // ---------------- SETTINGS ----------------
 
   @Get('settings')
   @RequirePermissions(PERMISSION_CODES.PROPERTY_VIEW)
@@ -20,24 +25,11 @@ export class AdminSuiteController {
   @RequirePermissions(PERMISSION_CODES.SETTINGS_MANAGE)
   updateSettings(
     @Param('propertyId') propertyId: string,
-    @Body()
-    body: {
-      brandName?: string;
-      brandTagline?: string;
-      roomGstPercent?: number;
-      foodGstPercent?: number;
-      serviceChargePercent?: number;
-      checkoutTime?: string;
-      gracePeriodMinutes?: number;
-      lateCheckoutCharge?: number;
-      lateCheckoutUseRoomRate?: boolean;
-    },
+    @Body() body: UpdatePropertySettingsDto,
     @CurrentUser() user: JwtUserPayload,
   ) {
     return this.adminSuite.updateSettings(propertyId, user, body);
   }
-
-  // ---------------- APPROVALS CENTER ----------------
 
   @Get('admin/approvals')
   @RequirePermissions(PERMISSION_CODES.PROPERTY_VIEW)
@@ -50,7 +42,7 @@ export class AdminSuiteController {
   reviewFoodCancellation(
     @Param('propertyId') propertyId: string,
     @Param('requestId') requestId: string,
-    @Body() body: { approve: boolean; reviewNote?: string },
+    @Body() body: ReviewApprovalDto,
     @CurrentUser() user: JwtUserPayload,
   ) {
     return this.adminSuite.reviewFoodCancellation(
@@ -67,7 +59,7 @@ export class AdminSuiteController {
   requestRoomCancellation(
     @Param('propertyId') propertyId: string,
     @Param('bookingId') bookingId: string,
-    @Body() body: { reason: string },
+    @Body() body: ReasonDto,
     @CurrentUser() user: JwtUserPayload,
   ) {
     return this.adminSuite.requestRoomCancellation(propertyId, bookingId, body.reason, user);
@@ -78,7 +70,7 @@ export class AdminSuiteController {
   reviewRoomCancellation(
     @Param('propertyId') propertyId: string,
     @Param('requestId') requestId: string,
-    @Body() body: { approve: boolean; reviewNote?: string },
+    @Body() body: ReviewApprovalDto,
     @CurrentUser() user: JwtUserPayload,
   ) {
     return this.adminSuite.reviewRoomCancellation(
@@ -90,14 +82,12 @@ export class AdminSuiteController {
     );
   }
 
-  // ---------------- ROOM SUPERVISOR & RECEPTION HELPERS ----------------
-
   @Post('supervisor/rooms/:roomId/verify')
   @RequirePermissions(PERMISSION_CODES.ROOM_SUPERVISOR_VERIFY)
   verifyRoom(
     @Param('propertyId') propertyId: string,
     @Param('roomId') roomId: string,
-    @Body() body: { checklist: Record<string, boolean>; notes?: string },
+    @Body() body: SupervisorVerifyRoomDto,
     @CurrentUser() user: JwtUserPayload,
   ) {
     return this.adminSuite.supervisorVerifyRoom(propertyId, roomId, body, user);
@@ -108,7 +98,7 @@ export class AdminSuiteController {
   extendStay(
     @Param('propertyId') propertyId: string,
     @Param('bookingId') bookingId: string,
-    @Body() body: { extraNights: number },
+    @Body() body: ExtendStayDto,
     @CurrentUser() user: JwtUserPayload,
   ) {
     return this.adminSuite.extendStay(propertyId, bookingId, body.extraNights, user);
@@ -123,8 +113,6 @@ export class AdminSuiteController {
   ) {
     return this.adminSuite.applyLateCheckoutCharge(propertyId, bookingId, user);
   }
-
-  // ---------------- 3 ADMIN REPORTS ----------------
 
   @Get('admin/reports/revenue')
   @RequirePermissions(PERMISSION_CODES.REPORTS_VIEW)

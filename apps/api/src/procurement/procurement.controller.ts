@@ -3,6 +3,12 @@ import { JwtUserPayload, PERMISSION_CODES } from '@hrms/shared';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/permissions.decorator';
 import { ProcurementService } from './procurement.service';
+import {
+  ApprovePurchaseOrderDto,
+  CreateInventoryItemDto,
+  CreatePurchaseOrderDto,
+  CreateSupplierDto,
+} from './dto/procurement.dto';
 
 @Controller('properties/:propertyId/procurement')
 export class ProcurementController {
@@ -18,16 +24,7 @@ export class ProcurementController {
   @RequirePermissions(PERMISSION_CODES.PROCUREMENT_PO_MANAGE)
   createInventoryItem(
     @Param('propertyId') propertyId: string,
-    @Body()
-    body: {
-      name: string;
-      sku: string;
-      category: 'KITCHEN' | 'ROOMS';
-      unit: string;
-      currentStock?: number;
-      minStockThreshold?: number;
-      unitCost?: number;
-    },
+    @Body() body: CreateInventoryItemDto,
     @CurrentUser() user: JwtUserPayload,
   ) {
     return this.procurementService.createInventoryItem(propertyId, body, user);
@@ -43,8 +40,7 @@ export class ProcurementController {
   @RequirePermissions(PERMISSION_CODES.PROCUREMENT_PO_MANAGE)
   createSupplier(
     @Param('propertyId') propertyId: string,
-    @Body()
-    body: { name: string; contactName?: string; phone?: string; email?: string; address?: string },
+    @Body() body: CreateSupplierDto,
     @CurrentUser() user: JwtUserPayload,
   ) {
     return this.procurementService.createSupplier(propertyId, body, user);
@@ -60,13 +56,7 @@ export class ProcurementController {
   @RequirePermissions(PERMISSION_CODES.PROCUREMENT_PO_MANAGE)
   createPurchaseOrder(
     @Param('propertyId') propertyId: string,
-    @Body()
-    body: {
-      supplierId: string;
-      category: 'KITCHEN' | 'ROOMS';
-      notes?: string;
-      items: Array<{ inventoryItemId: string; quantityOrdered: number; unitCost: number }>;
-    },
+    @Body() body: CreatePurchaseOrderDto,
     @CurrentUser() user: JwtUserPayload,
   ) {
     return this.procurementService.createPurchaseOrder(propertyId, body, user);
@@ -77,7 +67,7 @@ export class ProcurementController {
   approvePurchaseOrder(
     @Param('propertyId') propertyId: string,
     @Param('poId') poId: string,
-    @Body() body: { approve: boolean; rejectedReason?: string },
+    @Body() body: ApprovePurchaseOrderDto,
     @CurrentUser() user: JwtUserPayload,
   ) {
     return this.procurementService.approvePurchaseOrder(

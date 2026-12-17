@@ -91,6 +91,8 @@ export default function SuperAdminDashboardPage() {
   });
   const [tab, setTab] = useState<'food' | 'room' | 'po'>('food');
   const [loading, setLoading] = useState(true);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsSavedMsg, setSettingsSavedMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -178,6 +180,8 @@ export default function SuperAdminDashboardPage() {
     e.preventDefault();
     if (!selectedPropertyId || !settings) return;
     setError(null);
+    setSettingsSavedMsg(null);
+    setSavingSettings(true);
     try {
       await apiFetch(`/properties/${selectedPropertyId}/settings`, {
         method: 'PATCH',
@@ -192,9 +196,12 @@ export default function SuperAdminDashboardPage() {
           lateCheckoutUseRoomRate: settings.lateCheckoutUseRoomRate,
         }),
       });
+      setSettingsSavedMsg('Saved!');
       setToast('Dynamic GST, checkout & brand settings saved!');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to save settings');
+    } finally {
+      setSavingSettings(false);
     }
   }
 
@@ -587,12 +594,18 @@ export default function SuperAdminDashboardPage() {
               )}
             </div>
 
-            <button
-              type="submit"
-              className="px-6 py-2.5 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold"
-            >
-              Save Settings
-            </button>
+            <div className="flex items-center gap-3">
+              <button
+                type="submit"
+                disabled={savingSettings}
+                className="px-6 py-2.5 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold disabled:opacity-60"
+              >
+                {savingSettings ? 'Saving…' : 'Save Settings'}
+              </button>
+              {settingsSavedMsg && (
+                <span className="text-xs font-semibold text-success">{settingsSavedMsg}</span>
+              )}
+            </div>
           </form>
         )}
 

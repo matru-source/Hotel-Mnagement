@@ -1,23 +1,25 @@
-import {
-  Body,
-  Controller,
-  Get,
-  Param,
-  Patch,
-  Post,
-  Query,
-} from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { JwtUserPayload, PERMISSION_CODES } from '@hrms/shared';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/permissions.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { RestaurantService } from './restaurant.service';
+import {
+  CreateRoomQrOrderDto,
+  CreateTableQrOrderDto,
+  FoodCancelRequestDto,
+  KitchenCounterBillDto,
+  ReceptionConfirmOrderDto,
+  UpdateKitchenStatusDto,
+  UpdateMealPackageDto,
+  UpsertMenuItemDto,
+  WaiterConfirmOrderDto,
+  WaiterDirectOrderDto,
+} from './dto/restaurant.dto';
 
 @Controller()
 export class RestaurantController {
   constructor(private readonly restaurantService: RestaurantService) {}
-
-  // ---------------- PUBLIC QR & MENU ENDPOINTS ----------------
 
   @Public()
   @Get('public/meals')
@@ -39,14 +41,7 @@ export class RestaurantController {
   @Post('public/qr/room/:roomNumber/orders')
   createRoomQrOrder(
     @Param('roomNumber') roomNumber: string,
-    @Body()
-    body: {
-      uniqueStayId: string;
-      items: Array<{ menuItemId: string; quantity: number; notes?: string }>;
-      guestNotes?: string;
-      paymentMode?: 'ROOM_FOLIO' | 'ONLINE';
-      propertyId?: string;
-    },
+    @Body() body: CreateRoomQrOrderDto,
   ) {
     return this.restaurantService.createRoomQrOrder(roomNumber, body);
   }
@@ -64,17 +59,10 @@ export class RestaurantController {
   @Post('public/qr/table/:tableNumber/orders')
   createTableQrOrder(
     @Param('tableNumber') tableNumber: string,
-    @Body()
-    body: {
-      items: Array<{ menuItemId: string; quantity: number; notes?: string }>;
-      guestNotes?: string;
-      propertyId?: string;
-    },
+    @Body() body: CreateTableQrOrderDto,
   ) {
     return this.restaurantService.createTableQrOrder(tableNumber, body);
   }
-
-  // ---------------- STAFF RESTAURANT & KITCHEN ENDPOINTS ----------------
 
   @Get('properties/:propertyId/restaurant/orders')
   @RequirePermissions(PERMISSION_CODES.PROPERTY_VIEW)
@@ -104,7 +92,7 @@ export class RestaurantController {
   receptionConfirm(
     @Param('propertyId') propertyId: string,
     @Param('orderId') orderId: string,
-    @Body() body: { approve: boolean },
+    @Body() body: ReceptionConfirmOrderDto,
     @CurrentUser() user: JwtUserPayload,
   ) {
     return this.restaurantService.receptionConfirmOrder(propertyId, orderId, body.approve, user);
@@ -115,7 +103,7 @@ export class RestaurantController {
   waiterConfirm(
     @Param('propertyId') propertyId: string,
     @Param('orderId') orderId: string,
-    @Body() body: { items?: Array<{ menuItemId: string; quantity: number }> },
+    @Body() body: WaiterConfirmOrderDto,
     @CurrentUser() user: JwtUserPayload,
   ) {
     return this.restaurantService.waiterConfirmOrder(propertyId, orderId, user, body?.items);
@@ -125,12 +113,7 @@ export class RestaurantController {
   @RequirePermissions(PERMISSION_CODES.WAITER_ORDER_CREATE)
   waiterDirectOrder(
     @Param('propertyId') propertyId: string,
-    @Body()
-    body: {
-      tableId: string;
-      items: Array<{ menuItemId: string; quantity: number; notes?: string }>;
-      guestNotes?: string;
-    },
+    @Body() body: WaiterDirectOrderDto,
     @CurrentUser() user: JwtUserPayload,
   ) {
     return this.restaurantService.createWaiterDirectOrder(propertyId, body, user);
@@ -141,7 +124,7 @@ export class RestaurantController {
   updateKitchenStatus(
     @Param('propertyId') propertyId: string,
     @Param('orderId') orderId: string,
-    @Body() body: { status: 'ACCEPTED' | 'PREPARING' | 'READY' | 'DELIVERED' },
+    @Body() body: UpdateKitchenStatusDto,
   ) {
     return this.restaurantService.updateKitchenStatus(propertyId, orderId, body.status);
   }
@@ -151,7 +134,7 @@ export class RestaurantController {
   recordKitchenPayment(
     @Param('propertyId') propertyId: string,
     @Param('orderId') orderId: string,
-    @Body() body: { paymentMode: 'CASH' | 'ONLINE' | 'CARD' | 'UPI'; paymentReference?: string },
+    @Body() body: KitchenCounterBillDto,
     @CurrentUser() user: JwtUserPayload,
   ) {
     return this.restaurantService.recordKitchenCounterPayment(propertyId, orderId, body, user);
@@ -162,7 +145,7 @@ export class RestaurantController {
   requestCancellation(
     @Param('propertyId') propertyId: string,
     @Param('orderId') orderId: string,
-    @Body() body: { reason: string },
+    @Body() body: FoodCancelRequestDto,
     @CurrentUser() user: JwtUserPayload,
   ) {
     return this.restaurantService.requestFoodCancellation(propertyId, orderId, body.reason, user);
@@ -172,16 +155,7 @@ export class RestaurantController {
   @RequirePermissions(PERMISSION_CODES.SETTINGS_MANAGE)
   upsertMenuItem(
     @Param('propertyId') propertyId: string,
-    @Body()
-    body: {
-      id?: string;
-      categoryId: string;
-      name: string;
-      description?: string;
-      price: number;
-      isVeg?: boolean;
-      isAvailable?: boolean;
-    },
+    @Body() body: UpsertMenuItemDto,
     @CurrentUser() user: JwtUserPayload,
   ) {
     return this.restaurantService.upsertMenuItem(propertyId, user, body);
@@ -192,7 +166,7 @@ export class RestaurantController {
   updateMealPackage(
     @Param('propertyId') propertyId: string,
     @Param('mealId') mealId: string,
-    @Body() body: { pricePerPersonDay?: number; isActive?: boolean; servingWindow?: string },
+    @Body() body: UpdateMealPackageDto,
   ) {
     return this.restaurantService.updateMealPackage(propertyId, mealId, body);
   }
