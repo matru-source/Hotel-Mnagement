@@ -47,6 +47,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     useAuth();
   const [properties, setProperties] = useState<PropertySummary[]>([]);
   const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
     if (!loading && !user) {
@@ -211,143 +212,145 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     router.replace('/login');
   };
 
-  return (
-    <div className="flex min-h-screen bg-light-background text-light-on-background">
-      <aside className="flex w-68 shrink-0 flex-col border-r border-light-outline-variant bg-deep-forest text-light-on-primary">
-        <div className="border-b border-light-surface/15 px-5 py-4">
-          <div className="font-mono text-[11px] font-semibold uppercase tracking-wider text-soft-sage">
-            Hospitality Operations
-          </div>
-          <div className="mt-1 font-headline text-base font-bold text-light-on-primary">
+  const renderNavGroup = (
+    title: string,
+    items: Array<{ href: string; label: string; icon: React.ComponentType<{ className?: string }> }>,
+  ) => {
+    if (items.length === 0) return null;
+    return (
+      <div className="space-y-1.5">
+        <div className="px-3 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-soft-sage/70">
+          {title}
+        </div>
+        <ul className="space-y-0.5">
+          {items.map((item) => {
+            const Icon = item.icon;
+            const active = pathname === item.href;
+            return (
+              <li key={item.href}>
+                <Link
+                  href={item.href}
+                  onClick={() => setMobileOpen(false)}
+                  className={`group relative flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium transition-all duration-150 ${
+                    active
+                      ? 'bg-white/12 text-white shadow-sm ring-1 ring-white/15'
+                      : 'text-soft-sage/90 hover:bg-white/6 hover:text-white'
+                  }`}
+                >
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-full bg-muted-copper"
+                    />
+                  )}
+                  <Icon
+                    className={`h-4 w-4 shrink-0 transition-colors ${
+                      active ? 'text-muted-copper' : 'text-soft-sage/80 group-hover:text-white'
+                    }`}
+                  />
+                  <span className="truncate">{item.label}</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    );
+  };
+
+  const sidebarContent = (
+    <>
+      {/* Brand Header */}
+      <div className="flex items-center gap-3 border-b border-white/10 px-5 py-4">
+        <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 ring-1 ring-white/20 text-white">
+          <Sparkles className="h-4 w-4 text-muted-copper" />
+        </span>
+        <div className="min-w-0">
+          <div className="truncate font-headline text-sm font-semibold text-white">
             {user.organization.name}
           </div>
-          <div className="mt-0.5 text-xs text-soft-sage">
-            Forest &amp; Ivory HRMS
+          <div className="font-mono text-[10px] uppercase tracking-wider text-soft-sage/80">
+            HRMS Command Center
           </div>
         </div>
+      </div>
 
-        <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-4">
-          <div>
-            <div className="px-2 text-[11px] font-semibold uppercase tracking-wider text-soft-sage/80">
-              Foundation &amp; Master Management
-            </div>
-            <ul className="mt-2 space-y-1">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const active = pathname === item.href;
-                return (
-                  <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition ${
-                        active
-                          ? 'bg-light-surface/15 border border-light-surface/20 text-light-on-primary'
-                          : 'text-soft-sage hover:bg-light-surface/10 hover:text-light-on-primary'
-                      }`}
-                    >
-                      <Icon className="h-4 w-4 shrink-0" />
-                      <span>{item.label}</span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
+      {/* Scrollable Nav */}
+      <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+        {renderNavGroup('Master & System', navItems)}
+        {renderNavGroup('Reception & Rooms', receptionNavItems)}
+        {renderNavGroup('Restaurant & Admin', operationsNavItems)}
+      </nav>
 
-          {receptionNavItems.length > 0 && (
-            <div>
-              <div className="px-2 text-[11px] font-semibold uppercase tracking-wider text-soft-sage/80">
-                Reception Operations
-              </div>
-              <ul className="mt-2 space-y-1">
-                {receptionNavItems.map((item) => {
-                  const Icon = item.icon;
-                  const active = pathname === item.href;
-                  return (
-                    <li key={item.href}>
-                      <Link
-                        href={item.href}
-                        className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition ${
-                          active
-                            ? 'bg-light-surface/15 border border-light-surface/20 text-light-on-primary'
-                            : 'text-soft-sage hover:bg-light-surface/10 hover:text-light-on-primary'
-                        }`}
-                      >
-                        <Icon className="h-4 w-4 shrink-0" />
-                        <span>{item.label}</span>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          )}
-
-          {operationsNavItems.length > 0 && (
-            <div>
-              <div className="px-2 text-[11px] font-semibold uppercase tracking-wider text-soft-sage/80">
-                Restaurant, Procurement &amp; Admin
-              </div>
-              <ul className="mt-2 space-y-1">
-                {operationsNavItems.map((item) => {
-                  const Icon = item.icon;
-                  const active = pathname === item.href;
-                  return (
-                    <li key={item.href}>
-                      <Link
-                        href={item.href}
-                        className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition ${
-                          active
-                            ? 'bg-light-surface/15 border border-light-surface/20 text-light-on-primary'
-                            : 'text-soft-sage hover:bg-light-surface/10 hover:text-light-on-primary'
-                        }`}
-                      >
-                        <Icon className="h-4 w-4 shrink-0" />
-                        <span>{item.label}</span>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          )}
-        </nav>
-
-        <div className="border-t border-light-surface/15 p-4 text-xs text-soft-sage">
-          <div className="flex items-center justify-between">
-            <span>API / DB</span>
+      {/* Pinned Health Footer */}
+      <div className="border-t border-white/10 bg-black/15 px-4 py-3 text-[11px] text-soft-sage">
+        <div className="flex items-center justify-between">
+          <span>API / Database</span>
+          <span
+            className={`inline-flex items-center gap-1.5 font-mono font-medium ${
+              health?.services.database === 'ok' ? 'text-neon-sage' : 'text-amber'
+            }`}
+          >
             <span
-              className={`inline-flex items-center gap-1 font-medium ${
-                health?.services.database === 'ok' ? 'text-neon-sage' : 'text-amber'
+              className={`h-1.5 w-1.5 rounded-full ${
+                health?.services.database === 'ok' ? 'bg-neon-sage' : 'bg-amber'
               }`}
-            >
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  health?.services.database === 'ok' ? 'bg-neon-sage' : 'bg-amber'
-                }`}
-              />
-              {health?.services.database === 'ok' ? 'Connected' : 'Checking'}
-            </span>
-          </div>
-          <div className="mt-1 flex items-center justify-between">
-            <span>Redis Cache</span>
-            <span className="font-mono text-light-on-primary">
-              {health?.services.redis || 'unknown'}
-            </span>
-          </div>
+            />
+            {health?.services.database === 'ok' ? 'Connected' : 'Checking'}
+          </span>
         </div>
+        <div className="mt-1 flex items-center justify-between">
+          <span>Redis Cache</span>
+          <span className="font-mono text-white/80">{health?.services.redis || 'disabled'}</span>
+        </div>
+      </div>
+    </>
+  );
+
+  return (
+    <div className="flex min-h-screen bg-light-background text-light-on-background">
+      {/* Mobile Drawer Backdrop */}
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/50 backdrop-blur-xs lg:hidden"
+          onClick={() => setMobileOpen(false)}
+        />
+      )}
+
+      {/* Mobile Slide-Over Sidebar */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-deep-forest text-light-on-primary transition-transform duration-200 lg:hidden ${
+          mobileOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        {sidebarContent}
+      </aside>
+
+      {/* Desktop Sticky Full-Height Sidebar */}
+      <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col bg-deep-forest text-light-on-primary border-r border-light-outline-variant">
+        {sidebarContent}
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-light-outline-variant bg-light-background/90 backdrop-blur-md px-6 py-3">
+        <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-4 border-b border-light-outline-variant bg-light-background/90 backdrop-blur-md px-6 py-3">
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="inline-flex items-center justify-center rounded-lg border border-light-outline-variant bg-light-surface p-2 text-light-on-surface lg:hidden"
+              aria-label="Open navigation"
+            >
+              <LayoutDashboard className="h-4 w-4" />
+            </button>
             {properties.length > 0 && (
               <div className="flex items-center gap-2">
-                <span className="text-xs font-medium text-light-on-surface-variant">Active Property:</span>
+                <span className="text-xs font-medium text-light-on-surface-variant">
+                  Property:
+                </span>
                 <select
                   value={selectedPropertyId ?? ''}
                   onChange={(e) => setSelectedPropertyId(e.target.value || null)}
-                  className="rounded-xl border border-light-outline-variant bg-light-surface px-3 py-1.5 text-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                  className="rounded-xl border border-light-outline-variant bg-light-surface px-3 py-1.5 text-sm font-medium text-light-on-surface focus:border-light-primary focus:outline-none"
                 >
                   {properties.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -359,7 +362,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
             )}
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
             <div className="text-right">
               <div className="font-headline text-sm font-semibold text-light-on-surface">
                 {user.firstName} {user.lastName}
