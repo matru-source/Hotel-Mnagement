@@ -3,7 +3,12 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { fetchPublicHotel, getLocalDateOffsetIso, PublicHotelResponse } from '@/lib/public-api';
+import {
+  addDaysToIsoDate,
+  fetchPublicHotel,
+  getLocalDateOffsetIso,
+  PublicHotelResponse,
+} from '@/lib/public-api';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
@@ -23,6 +28,7 @@ const DEMO_ROOMS = [
     badge: '6 Rooms · RM-101–106',
     rate: 260,
     gstRate: 0.12,
+    image: '/images/hotel-facilities.jpg',
     desc: '360 sq ft · Courtyard cedar view · Rain shower',
   },
   {
@@ -31,6 +37,7 @@ const DEMO_ROOMS = [
     badge: '8 Rooms · RM-201–208',
     rate: 380,
     gstRate: 0.18,
+    image: '/images/room-suite.jpg',
     desc: '480 sq ft · Private forest balcony · Soaking tub',
   },
   {
@@ -39,6 +46,7 @@ const DEMO_ROOMS = [
     badge: '4 Rooms · RM-301–304',
     rate: 620,
     gstRate: 0.18,
+    image: '/images/hero-hotel.jpg',
     desc: '820 sq ft · Sunken lounge · Stone fireplace',
   },
 ];
@@ -125,6 +133,7 @@ export default function HotelHomePage() {
           badge: `${(rt as { availableUnits?: number }).availableUnits ?? rt.maxOccupancy ?? 4} Units`,
           rate: Number(rt.baseRate),
           gstRate: roomGstPct / 100,
+          image: DEMO_ROOMS[idx % DEMO_ROOMS.length].image,
           desc: rt.description || DEMO_ROOMS[idx % DEMO_ROOMS.length].desc,
         }))
       : DEMO_ROOMS;
@@ -143,6 +152,24 @@ export default function HotelHomePage() {
   const mealSubtotal = mealPerDay * guests * nights;
   const totalGst = (roomSubtotal * roomGstPct) / 100 + (mealSubtotal * foodGstPct) / 100;
   const grandTotal = roomSubtotal + mealSubtotal + totalGst;
+
+  const minCheckIn = getLocalDateOffsetIso(0);
+  const minCheckOut = addDaysToIsoDate(checkIn, 1);
+
+  function handleCheckInChange(val: string) {
+    if (!val) return;
+    const safeCheckIn = val < minCheckIn ? minCheckIn : val;
+    setCheckIn(safeCheckIn);
+    if (checkOut <= safeCheckIn) {
+      setCheckOut(addDaysToIsoDate(safeCheckIn, 1));
+    }
+  }
+
+  function handleCheckOutChange(val: string) {
+    if (!val) return;
+    const nextMin = addDaysToIsoDate(checkIn, 1);
+    setCheckOut(val < nextMin ? nextMin : val);
+  }
 
   function toggleMeal(period: string) {
     setSelectedMeals((prev) =>
@@ -228,8 +255,9 @@ export default function HotelHomePage() {
               </span>
               <input
                 type="date"
+                min={minCheckIn}
                 value={checkIn}
-                onChange={(e) => setCheckIn(e.target.value)}
+                onChange={(e) => handleCheckInChange(e.target.value)}
                 className="w-full rounded-xl bg-light-surface border border-light-outline-variant px-3 py-2.5 font-mono text-xs"
               />
             </label>
@@ -240,8 +268,9 @@ export default function HotelHomePage() {
               </span>
               <input
                 type="date"
+                min={minCheckOut}
                 value={checkOut}
-                onChange={(e) => setCheckOut(e.target.value)}
+                onChange={(e) => handleCheckOutChange(e.target.value)}
                 className="w-full rounded-xl bg-light-surface border border-light-outline-variant px-3 py-2.5 font-mono text-xs"
               />
             </label>
@@ -313,11 +342,13 @@ export default function HotelHomePage() {
                     }`}
                   >
                     <div>
-                      <div className="relative h-40 bg-light-surface-container flex items-center justify-center">
-                        <span className="material-symbols-outlined text-5xl text-light-primary/40">
-                          king_bed
-                        </span>
-                        <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-light-surface/90 border border-light-outline-variant font-mono text-xs">
+                      <div className="relative h-44 bg-light-surface-container overflow-hidden">
+                        <img
+                          src={room.image}
+                          alt={room.name}
+                          className="h-full w-full object-cover"
+                        />
+                        <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-light-surface/90 backdrop-blur-sm border border-light-outline-variant font-mono text-xs">
                           {room.badge}
                         </span>
                       </div>
