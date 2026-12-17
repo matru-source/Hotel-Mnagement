@@ -263,8 +263,9 @@ export default function WaiterPage() {
 
             <button
               type="button"
+              disabled={Object.values(directQty).every((q) => q === 0)}
               onClick={sendDirectOrder}
-              className="w-full py-3.5 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold"
+              className="w-full py-3.5 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
             >
               Send Directly to Kitchen
             </button>

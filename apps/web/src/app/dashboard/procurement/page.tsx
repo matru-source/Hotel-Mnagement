@@ -309,7 +309,8 @@ export default function ProcurementPage() {
           </label>
           <button
             type="submit"
-            className="py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold"
+            disabled={!selectedSupplierId || !selectedItemId || poQty < 1}
+            className="py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
           >
             + Create PO (Needs Admin Approval)
           </button>
@@ -381,7 +382,8 @@ export default function ProcurementPage() {
             />
             <button
               type="submit"
-              className="w-full py-2.5 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold"
+              disabled={!newSupplierName.trim()}
+              className="w-full py-2.5 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
             >
               + Add Supplier
             </button>
@@ -445,7 +447,8 @@ export default function ProcurementPage() {
             </div>
             <button
               type="submit"
-              className="w-full py-2.5 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold"
+              disabled={!newItem.name.trim() || !newItem.sku.trim()}
+              className="w-full py-2.5 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
             >
               + Add Inventory Item
             </button>

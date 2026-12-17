@@ -79,6 +79,7 @@ export default function SuperAdminDashboardPage() {
   const { selectedPropertyId } = useAuth();
   const [approvals, setApprovals] = useState<ApprovalsResponse | null>(null);
   const [settings, setSettings] = useState<SettingsDto | null>(null);
+  const [initialSettings, setInitialSettings] = useState<SettingsDto | null>(null);
   const [categories, setCategories] = useState<MenuCategoryDto[]>([]);
   const [menuItems, setMenuItems] = useState<MenuItemDto[]>([]);
   const [meals, setMeals] = useState<MealPackageDto[]>([]);
@@ -94,6 +95,8 @@ export default function SuperAdminDashboardPage() {
     categoryId: string;
     name: string;
     price: string;
+    origName: string;
+    origPrice: string;
     isVeg: boolean;
     isAvailable: boolean;
   } | null>(null);
@@ -121,6 +124,7 @@ export default function SuperAdminDashboardPage() {
       ]);
       setApprovals(appRes);
       setSettings(setRes);
+      setInitialSettings(setRes);
       setCategories(menuRes.categories || []);
       setMenuItems(menuRes.items || []);
       const MEAL_ORDER: Record<string, number> = {
@@ -220,6 +224,7 @@ export default function SuperAdminDashboardPage() {
           lateCheckoutUseRoomRate: settings.lateCheckoutUseRoomRate,
         }),
       });
+      setInitialSettings({ ...settings });
       setSettingsSavedMsg('Saved!');
       setToast('Dynamic GST, checkout & brand settings saved!');
     } catch (e) {
@@ -317,6 +322,23 @@ export default function SuperAdminDashboardPage() {
     }
   }
 
+  const isSettingsDirty = Boolean(
+    settings &&
+      initialSettings &&
+      (settings.brandName !== initialSettings.brandName ||
+        String(settings.roomGstPercent) !== String(initialSettings.roomGstPercent) ||
+        String(settings.foodGstPercent) !== String(initialSettings.foodGstPercent) ||
+        String(settings.serviceChargePercent) !== String(initialSettings.serviceChargePercent) ||
+        settings.checkoutTime !== initialSettings.checkoutTime ||
+        Number(settings.gracePeriodMinutes) !== Number(initialSettings.gracePeriodMinutes) ||
+        String(settings.lateCheckoutCharge) !== String(initialSettings.lateCheckoutCharge) ||
+        settings.lateCheckoutUseRoomRate !== initialSettings.lateCheckoutUseRoomRate),
+  );
+
+  const canAddDish = Boolean(
+    newDish.categoryId && newDish.name.trim().length > 0 && Number(newDish.price) > 0,
+  );
+
   return (
     <div className="space-y-6">
         <header>
@@ -398,7 +420,24 @@ export default function SuperAdminDashboardPage() {
                     req.foodOrder.status === 'READY' ||
                     req.foodOrder.status === 'DELIVERED' ||
                     Boolean(req.foodOrder.readyAt);
-                  return (
+                  const isSettingsDirty = Boolean(
+    settings &&
+      initialSettings &&
+      (settings.brandName !== initialSettings.brandName ||
+        String(settings.roomGstPercent) !== String(initialSettings.roomGstPercent) ||
+        String(settings.foodGstPercent) !== String(initialSettings.foodGstPercent) ||
+        String(settings.serviceChargePercent) !== String(initialSettings.serviceChargePercent) ||
+        settings.checkoutTime !== initialSettings.checkoutTime ||
+        Number(settings.gracePeriodMinutes) !== Number(initialSettings.gracePeriodMinutes) ||
+        String(settings.lateCheckoutCharge) !== String(initialSettings.lateCheckoutCharge) ||
+        settings.lateCheckoutUseRoomRate !== initialSettings.lateCheckoutUseRoomRate),
+  );
+
+  const canAddDish = Boolean(
+    newDish.categoryId && newDish.name.trim().length > 0 && Number(newDish.price) > 0,
+  );
+
+  return (
                     <div
                       key={req.id}
                       className="rounded-xl bg-light-surface-container-low border border-light-outline-variant p-4 flex flex-wrap items-center justify-between gap-4"
@@ -647,8 +686,8 @@ export default function SuperAdminDashboardPage() {
             <div className="flex items-center gap-3">
               <button
                 type="submit"
-                disabled={savingSettings}
-                className="px-6 py-2.5 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold disabled:opacity-60"
+                disabled={!isSettingsDirty || savingSettings}
+                className="px-6 py-2.5 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 {savingSettings ? 'Saving…' : 'Save Settings'}
               </button>
@@ -711,7 +750,8 @@ export default function SuperAdminDashboardPage() {
               />
               <button
                 type="submit"
-                className="sm:col-span-2 py-2.5 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold"
+                disabled={!canAddDish}
+                className="sm:col-span-2 py-2.5 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 + Add Menu Item
               </button>
@@ -739,8 +779,13 @@ export default function SuperAdminDashboardPage() {
                     />
                     <button
                       type="button"
+                      disabled={
+                        !editingDish.name.trim() ||
+                        (editingDish.name.trim() === editingDish.origName &&
+                          String(editingDish.price) === editingDish.origPrice)
+                      }
                       onClick={saveDishEdit}
-                      className="px-2.5 py-1 rounded-full bg-light-primary text-light-on-primary text-[11px] font-semibold"
+                      className="px-2.5 py-1 rounded-full bg-light-primary text-light-on-primary text-[11px] font-semibold transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       Save
                     </button>
@@ -767,6 +812,8 @@ export default function SuperAdminDashboardPage() {
                             categoryId: m.categoryId,
                             name: m.name,
                             price: String(Number(m.price)),
+                            origName: m.name,
+                            origPrice: String(Number(m.price)),
                             isVeg: m.isVeg,
                             isAvailable: m.isAvailable,
                           })
@@ -822,13 +869,18 @@ export default function SuperAdminDashboardPage() {
                     <span className="text-xs text-light-on-surface-variant">₹/day</span>
                     <button
                       type="button"
+                      disabled={
+                        Number(mealEdits[meal.id] ?? meal.pricePerPersonDay) ===
+                          Number(meal.pricePerPersonDay) ||
+                        Number(mealEdits[meal.id]) <= 0
+                      }
                       onClick={() =>
                         updateMealPrice(
                           meal,
                           Number(mealEdits[meal.id] ?? meal.pricePerPersonDay),
                         )
                       }
-                      className="px-3 py-1 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold"
+                      className="px-3 py-1 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       Save
                     </button>
