@@ -96,7 +96,8 @@ function ConfirmationContent() {
           },
         );
         if (confirmRes.ok) {
-          const updatedGroup = await confirmRes.json();
+          const payload = await confirmRes.json();
+          const updatedGroup = payload.bookingGroup ?? payload;
           const nextStored = { ...stored, bookingGroup: updatedGroup };
           setStored(nextStored);
           if (typeof window !== 'undefined') {
@@ -129,18 +130,19 @@ function ConfirmationContent() {
   };
 
   const group = stored?.bookingGroup ?? null;
+  const groupBookings = group?.bookings ?? [];
   const allConfirmed =
     group !== null &&
-    group.bookings.length > 0 &&
-    group.bookings.every((b) => b.status === 'RESERVED' || b.status === 'CHECKED_IN');
+    groupBookings.length > 0 &&
+    groupBookings.every((b) => b.status === 'RESERVED' || b.status === 'CHECKED_IN');
   const hasPendingHold =
-    group !== null && group.bookings.some((b) => b.status === 'PENDING_PAYMENT');
+    group !== null && groupBookings.some((b) => b.status === 'PENDING_PAYMENT');
   const holdDeadlineIso =
-    group?.bookings.find((b) => b.paymentExpiresAt)?.paymentExpiresAt ?? null;
+    groupBookings.find((b) => b.paymentExpiresAt)?.paymentExpiresAt ?? null;
   const allCancelled =
     group !== null &&
-    group.bookings.length > 0 &&
-    group.bookings.every((b) => b.status === 'CANCELLED');
+    groupBookings.length > 0 &&
+    groupBookings.every((b) => b.status === 'CANCELLED');
 
   return (
     <div className="min-h-screen bg-[#faf8f5] text-slate-900 print:bg-white">
