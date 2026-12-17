@@ -2071,4 +2071,49 @@ export class PublicBookingsService {
       ),
     };
   }
+
+  async mockConfirmBooking(groupReference: string, dto: PublicBookingLookupDto) {
+    if (!this.paymentGateway.isConfigured() || this.paymentGateway.getProviderName() !== 'mock-demo-gateway') {
+      throw new BadRequestException('Mock confirmation is only enabled in mock-demo-gateway mode');
+    }
+
+    await this.lookupBookingGroup({
+      bookingReference: groupReference,
+      email: dto.email,
+      confirmationCode: dto.confirmationCode,
+    });
+
+    const group = await this.prisma.bookingGroup.findFirst({
+      where: { groupReference },
+      include: { bookings: true, paymentAttempts: { orderBy: { createdAt: 'desc' }, take: 1 } },
+    });
+    if (!group) throw new NotFoundException('Booking group not found');
+
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.booking.updateMany({
+        where: { bookingGroupId: group.id, status: BookingStatus.PENDING_PAYMENT },
+        data: { status: BookingStatus.RESERVED, paymentExpiresAt: null },
+      });
+
+      if (group.paymentAttempts[0]) {
+        await tx.bookingPaymentAttempt.update({
+          where: { id: group.paymentAttempts[0].id },
+          data: {
+            status: BookingPaymentStatus.VERIFIED,
+            providerPaymentId: `MOCK-PAY-${Date.now().toString().slice(-6)}`,
+            capturedAmount: group.totalAmount,
+            capturedCurrency: group.currency,
+            verifiedAt: now,
+          },
+        });
+      }
+    });
+
+    return this.lookupBookingGroup({
+      bookingReference: groupReference,
+      email: dto.email,
+      confirmationCode: dto.confirmationCode,
+    });
+  }
 }

@@ -71,6 +71,15 @@ export class PublicBookingsController {
     return this.publicBookingsService.initiatePaymentAttempt(groupReference, dto);
   }
 
+  @Post('bookings/:groupReference/mock-confirm')
+  @HttpCode(HttpStatus.OK)
+  mockConfirmBooking(
+    @Param('groupReference') groupReference: string,
+    @Body() dto: PublicBookingLookupDto,
+  ) {
+    return this.publicBookingsService.mockConfirmBooking(groupReference, dto);
+  }
+
   @Post('bookings/:groupReference/cancel')
   @HttpCode(HttpStatus.OK)
   @UseGuards(PublicRateLimitGuard)

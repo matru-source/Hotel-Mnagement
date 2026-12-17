@@ -80,6 +80,38 @@ function ConfirmationContent() {
         idempotencyKey: idemKey,
       });
 
+      if (gatewayStatus?.provider === 'mock-demo-gateway') {
+        const apiBase =
+          process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
+        const confirmRes = await fetch(
+          `${apiBase}/public/bookings/${encodeURIComponent(stored.bookingGroup.groupReference)}/mock-confirm`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              bookingReference: stored.bookingGroup.groupReference,
+              email: stored.email,
+              confirmationCode: stored.confirmationCode,
+            }),
+          },
+        );
+        if (confirmRes.ok) {
+          const updatedGroup = await confirmRes.json();
+          const nextStored = { ...stored, bookingGroup: updatedGroup };
+          setStored(nextStored);
+          if (typeof window !== 'undefined') {
+            window.sessionStorage.setItem(
+              'hrms_last_booking_confirmation',
+              JSON.stringify(nextStored),
+            );
+          }
+          setPaymentMessage(
+            `Mock Payment Confirmed (${res.attempt.providerOrderId || res.attempt.id})! Your reservation is now RESERVED and visible in Reception.`,
+          );
+          return;
+        }
+      }
+
       setPaymentMessage(
         `Gateway order created (${res.attempt.providerOrderId || res.attempt.id}). Complete gateway checkout verification to confirm your reservation.`,
       );
