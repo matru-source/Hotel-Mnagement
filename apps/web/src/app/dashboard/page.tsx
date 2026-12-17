@@ -32,12 +32,12 @@ export default function DashboardOverviewPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">
+        <h1 className="font-headline text-2xl font-semibold text-light-on-background">
           System Foundation Overview
         </h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Phase 1 operational foundation for {user?.organization.name}. Core authentication,
-          RBAC, organization/property structure, and audit logging are active.
+        <p className="mt-1 text-sm text-light-on-surface-variant">
+          Operational command center for {user?.organization.name}. Core authentication,
+          RBAC, 18-room operations, QR dining, procurement, and audit logging are active.
         </p>
       </div>
 
@@ -48,54 +48,54 @@ export default function DashboardOverviewPage() {
       )}
 
       <div className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between text-slate-500">
+        <div className="rounded-2xl border border-light-outline-variant bg-light-surface p-5 shadow-sm">
+          <div className="flex items-center justify-between text-light-on-surface-variant">
             <span className="text-xs font-semibold uppercase tracking-wide">Properties</span>
-            <Building2 className="h-4 w-4 text-brand-700" />
+            <Building2 className="h-4 w-4 text-light-primary" />
           </div>
-          <div className="mt-2 text-2xl font-bold text-slate-900">
+          <div className="mt-2 font-mono text-2xl font-semibold text-light-on-surface">
             {org?._count.properties ?? '—'}
           </div>
           {hasPermission(PERMISSION_CODES.PROPERTY_VIEW) && (
             <Link
               href="/dashboard/properties"
-              className="mt-3 inline-block text-xs font-semibold text-brand-700 hover:underline"
+              className="mt-3 inline-block text-xs font-semibold text-light-primary hover:underline"
             >
               Manage properties &rarr;
             </Link>
           )}
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between text-slate-500">
+        <div className="rounded-2xl border border-light-outline-variant bg-light-surface p-5 shadow-sm">
+          <div className="flex items-center justify-between text-light-on-surface-variant">
             <span className="text-xs font-semibold uppercase tracking-wide">Authorized Staff</span>
-            <Users className="h-4 w-4 text-brand-700" />
+            <Users className="h-4 w-4 text-light-primary" />
           </div>
-          <div className="mt-2 text-2xl font-bold text-slate-900">
+          <div className="mt-2 font-mono text-2xl font-semibold text-light-on-surface">
             {org?._count.users ?? '—'}
           </div>
           {hasPermission(PERMISSION_CODES.USER_VIEW) && (
             <Link
               href="/dashboard/users"
-              className="mt-3 inline-block text-xs font-semibold text-brand-700 hover:underline"
+              className="mt-3 inline-block text-xs font-semibold text-light-primary hover:underline"
             >
               Manage users &rarr;
             </Link>
           )}
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between text-slate-500">
+        <div className="rounded-2xl border border-light-outline-variant bg-light-surface p-5 shadow-sm">
+          <div className="flex items-center justify-between text-light-on-surface-variant">
             <span className="text-xs font-semibold uppercase tracking-wide">RBAC Roles</span>
-            <ShieldCheck className="h-4 w-4 text-brand-700" />
+            <ShieldCheck className="h-4 w-4 text-light-primary" />
           </div>
-          <div className="mt-2 text-2xl font-bold text-slate-900">
+          <div className="mt-2 font-mono text-2xl font-semibold text-light-on-surface">
             {org?._count.roles ?? '—'}
           </div>
           {hasPermission(PERMISSION_CODES.ROLE_VIEW) && (
             <Link
               href="/dashboard/roles"
-              className="mt-3 inline-block text-xs font-semibold text-brand-700 hover:underline"
+              className="mt-3 inline-block text-xs font-semibold text-light-primary hover:underline"
             >
               Inspect permission matrix &rarr;
             </Link>
@@ -103,14 +103,14 @@ export default function DashboardOverviewPage() {
         </div>
       </div>
 
-      <div className="rounded-lg border border-amber-200 bg-amber-50 p-5">
+      <div className="rounded-2xl border border-light-tertiary/40 bg-light-surface p-5">
         <div className="flex items-start gap-3">
-          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-light-tertiary" />
           <div>
-            <h2 className="text-sm font-bold text-amber-900">
+            <h2 className="font-headline text-sm font-semibold text-light-on-surface">
               Enforced Security Invariant: Food Order Cancellation Control
             </h2>
-            <p className="mt-1 text-xs leading-relaxed text-amber-800">
+            <p className="mt-1 text-xs leading-relaxed text-light-on-surface-variant">
               Per client specification, Reception, Waiter, Kitchen, and Procurement roles are
               blocked at the API &amp; RBAC layer from holding{' '}
               <code className="rounded bg-amber-100 px-1 py-0.5 font-mono">

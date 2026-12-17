@@ -212,23 +212,23 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-900">
-      <aside className="flex w-68 flex-col border-r border-slate-200 bg-white">
-        <div className="border-b border-slate-200 px-5 py-4">
-          <div className="text-xs font-semibold uppercase tracking-wider text-brand-700">
+    <div className="flex min-h-screen bg-light-background text-light-on-background">
+      <aside className="flex w-68 shrink-0 flex-col border-r border-light-outline-variant bg-deep-forest text-light-on-primary">
+        <div className="border-b border-light-surface/15 px-5 py-4">
+          <div className="font-mono text-[11px] font-semibold uppercase tracking-wider text-soft-sage">
             Hospitality Operations
           </div>
-          <div className="mt-1 text-base font-bold text-slate-900">
+          <div className="mt-1 font-headline text-base font-bold text-light-on-primary">
             {user.organization.name}
           </div>
-          <div className="mt-0.5 text-xs text-slate-500">
-            Foundation &amp; Master Admin
+          <div className="mt-0.5 text-xs text-soft-sage">
+            Forest &amp; Ivory HRMS
           </div>
         </div>
 
         <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-4">
           <div>
-            <div className="px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <div className="px-2 text-[11px] font-semibold uppercase tracking-wider text-soft-sage/80">
               Foundation &amp; Master Management
             </div>
             <ul className="mt-2 space-y-1">
@@ -239,10 +239,10 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                   <li key={item.href}>
                     <Link
                       href={item.href}
-                      className={`flex items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition ${
+                      className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition ${
                         active
-                          ? 'bg-brand-50 text-brand-800'
-                          : 'text-slate-700 hover:bg-slate-100'
+                          ? 'bg-light-surface/15 border border-light-surface/20 text-light-on-primary'
+                          : 'text-soft-sage hover:bg-light-surface/10 hover:text-light-on-primary'
                       }`}
                     >
                       <Icon className="h-4 w-4 shrink-0" />
@@ -256,7 +256,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
           {receptionNavItems.length > 0 && (
             <div>
-              <div className="px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <div className="px-2 text-[11px] font-semibold uppercase tracking-wider text-soft-sage/80">
                 Reception Operations
               </div>
               <ul className="mt-2 space-y-1">
@@ -267,10 +267,10 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                     <li key={item.href}>
                       <Link
                         href={item.href}
-                        className={`flex items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition ${
+                        className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition ${
                           active
-                            ? 'bg-brand-50 text-brand-800'
-                            : 'text-slate-700 hover:bg-slate-100'
+                            ? 'bg-light-surface/15 border border-light-surface/20 text-light-on-primary'
+                            : 'text-soft-sage hover:bg-light-surface/10 hover:text-light-on-primary'
                         }`}
                       >
                         <Icon className="h-4 w-4 shrink-0" />
@@ -285,7 +285,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
           {operationsNavItems.length > 0 && (
             <div>
-              <div className="px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <div className="px-2 text-[11px] font-semibold uppercase tracking-wider text-soft-sage/80">
                 Restaurant, Procurement &amp; Admin
               </div>
               <ul className="mt-2 space-y-1">
@@ -296,10 +296,10 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                     <li key={item.href}>
                       <Link
                         href={item.href}
-                        className={`flex items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition ${
+                        className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition ${
                           active
-                            ? 'bg-brand-50 text-brand-800'
-                            : 'text-slate-700 hover:bg-slate-100'
+                            ? 'bg-light-surface/15 border border-light-surface/20 text-light-on-primary'
+                            : 'text-soft-sage hover:bg-light-surface/10 hover:text-light-on-primary'
                         }`}
                       >
                         <Icon className="h-4 w-4 shrink-0" />
@@ -313,17 +313,17 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           )}
         </nav>
 
-        <div className="border-t border-slate-200 p-4 text-xs text-slate-500">
+        <div className="border-t border-light-surface/15 p-4 text-xs text-soft-sage">
           <div className="flex items-center justify-between">
             <span>API / DB</span>
             <span
               className={`inline-flex items-center gap-1 font-medium ${
-                health?.services.database === 'ok' ? 'text-emerald-700' : 'text-amber-600'
+                health?.services.database === 'ok' ? 'text-neon-sage' : 'text-amber'
               }`}
             >
               <span
                 className={`h-2 w-2 rounded-full ${
-                  health?.services.database === 'ok' ? 'bg-emerald-500' : 'bg-amber-500'
+                  health?.services.database === 'ok' ? 'bg-neon-sage' : 'bg-amber'
                 }`}
               />
               {health?.services.database === 'ok' ? 'Connected' : 'Checking'}
@@ -331,7 +331,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           </div>
           <div className="mt-1 flex items-center justify-between">
             <span>Redis Cache</span>
-            <span className="font-medium text-slate-700">
+            <span className="font-mono text-light-on-primary">
               {health?.services.redis || 'unknown'}
             </span>
           </div>
@@ -339,15 +339,15 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-6 py-3">
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-light-outline-variant bg-light-background/90 backdrop-blur-md px-6 py-3">
           <div className="flex items-center gap-3">
             {properties.length > 0 && (
               <div className="flex items-center gap-2">
-                <span className="text-xs font-medium text-slate-500">Active Property:</span>
+                <span className="text-xs font-medium text-light-on-surface-variant">Active Property:</span>
                 <select
                   value={selectedPropertyId ?? ''}
                   onChange={(e) => setSelectedPropertyId(e.target.value || null)}
-                  className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800 focus:border-brand-600 focus:outline-none"
+                  className="rounded-xl border border-light-outline-variant bg-light-surface px-3 py-1.5 text-sm text-light-on-surface focus:border-light-primary focus:outline-none"
                 >
                   {properties.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -361,14 +361,14 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
           <div className="flex items-center gap-4">
             <div className="text-right">
-              <div className="text-sm font-semibold text-slate-900">
+              <div className="font-headline text-sm font-semibold text-light-on-surface">
                 {user.firstName} {user.lastName}
               </div>
               <div className="flex flex-wrap justify-end gap-1">
                 {user.roles.map((role) => (
                   <span
                     key={role}
-                    className="rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-semibold text-brand-800"
+                    className="rounded-full bg-light-secondary/35 px-2 py-0.5 font-mono text-[10px] font-semibold text-light-on-secondary"
                   >
                     {role}
                   </span>
@@ -378,7 +378,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-full border border-light-outline-variant bg-light-surface px-3.5 py-1.5 text-xs font-semibold text-light-on-surface hover:border-light-primary"
             >
               <LogOut className="h-3.5 w-3.5" />
               Sign out
