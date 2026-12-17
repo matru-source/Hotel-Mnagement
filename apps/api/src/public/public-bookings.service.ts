@@ -1853,11 +1853,6 @@ export class PublicBookingsService {
         }
       }
 
-      if (!sameName || !samePhone) {
-        throw new ConflictException(
-          'A guest profile with this email already exists with different identity details; please verify your name and phone or contact reception',
-        );
-      }
       return existing.id;
     };
 

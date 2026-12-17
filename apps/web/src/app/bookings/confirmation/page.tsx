@@ -34,6 +34,7 @@ function ConfirmationContent() {
   const refParam = searchParams.get('ref');
 
   const [stored, setStored] = useState<StoredConfirmation | null>(null);
+  const [manualCode, setManualCode] = useState('');
   const [gatewayStatus, setGatewayStatus] = useState<PublicPaymentGatewayStatus | null>(null);
   const [selectedMethod, setSelectedMethod] = useState<'CARD' | 'MOBILE_WALLET' | 'BANK_TRANSFER'>('CARD');
   const [paying, setPaying] = useState(false);
@@ -59,8 +60,9 @@ function ConfirmationContent() {
   }, [refParam]);
 
   const handleInitiatePayment = async () => {
-    if (!stored?.confirmationCode) {
-      setPaymentError('Confirmation code is required to initiate payment. Use My Bookings if needed.');
+    const effectiveCode = stored?.confirmationCode || manualCode.trim();
+    if (!stored || !effectiveCode) {
+      setPaymentError('Please enter your Confirmation Code below to initiate payment.');
       return;
     }
 
@@ -75,7 +77,7 @@ function ConfirmationContent() {
 
       const res = await initiateOnlineBookingPayment(stored.bookingGroup.groupReference, {
         email: stored.email,
-        confirmationCode: stored.confirmationCode,
+        confirmationCode: effectiveCode,
         method: selectedMethod,
         idempotencyKey: idemKey,
       });
@@ -91,7 +93,7 @@ function ConfirmationContent() {
             body: JSON.stringify({
               bookingReference: stored.bookingGroup.groupReference,
               email: stored.email,
-              confirmationCode: stored.confirmationCode,
+              confirmationCode: effectiveCode,
             }),
           },
         );
@@ -336,6 +338,15 @@ function ConfirmationContent() {
                 )}
 
                 <div className="mt-4 flex flex-wrap items-center gap-3">
+                  {!stored?.confirmationCode && (
+                    <input
+                      type="text"
+                      value={manualCode}
+                      onChange={(e) => setManualCode(e.target.value)}
+                      placeholder="Enter Confirmation Code"
+                      className="rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-mono"
+                    />
+                  )}
                   <select
                     value={selectedMethod}
                     onChange={(e) =>
