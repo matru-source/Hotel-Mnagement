@@ -106,6 +106,7 @@ export default function HotelHomePage() {
   const [guests, setGuests] = useState(2);
   const [selectedRoomCode, setSelectedRoomCode] = useState('DLX');
   const [selectedMeals, setSelectedMeals] = useState<string[]>(['BREAKFAST', 'DINNER']);
+  const [proceeding, setProceeding] = useState(false);
 
   useEffect(() => {
     fetchPublicHotel()
@@ -128,6 +129,7 @@ export default function HotelHomePage() {
   const roomsList =
     hotelData?.roomTypes?.length
       ? hotelData.roomTypes.map((rt, idx) => ({
+          id: rt.id,
           code: rt.code,
           name: rt.name,
           badge: `${(rt as { availableUnits?: number }).availableUnits ?? rt.maxOccupancy ?? 4} Units`,
@@ -136,7 +138,7 @@ export default function HotelHomePage() {
           image: DEMO_ROOMS[idx % DEMO_ROOMS.length].image,
           desc: rt.description || DEMO_ROOMS[idx % DEMO_ROOMS.length].desc,
         }))
-      : DEMO_ROOMS;
+      : DEMO_ROOMS.map((r) => ({ ...r, id: '' }));
 
   const activeRoom = roomsList.find((r) => r.code === selectedRoomCode) || roomsList[0];
 
@@ -189,6 +191,25 @@ export default function HotelHomePage() {
     });
     if (property?.id) params.set('propertyId', property.id);
     router.push(`/rooms?${params.toString()}`);
+  }
+
+  function handleProceedToBook() {
+    setProceeding(true);
+    const params = new URLSearchParams({
+      checkIn,
+      checkOut,
+      adults: String(guests),
+      children: '0',
+      rooms: '1',
+      meals: selectedMeals.join(','),
+    });
+    if (property?.id) params.set('propertyId', property.id);
+    if (activeRoom.id) {
+      params.set('roomTypeId', activeRoom.id);
+      router.push(`/bookings/checkout?${params.toString()}`);
+    } else {
+      router.push(`/rooms?${params.toString()}`);
+    }
   }
 
   return (
@@ -484,10 +505,11 @@ export default function HotelHomePage() {
 
             <button
               type="button"
-              onClick={handleCheckAvailability}
-              className="w-full py-3.5 px-6 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold hover:bg-deep-forest/90"
+              disabled={proceeding}
+              onClick={handleProceedToBook}
+              className="w-full py-3.5 px-6 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold hover:bg-deep-forest/90 disabled:opacity-60"
             >
-              Proceed to Book Room
+              {proceeding ? 'Opening Checkout…' : 'Proceed to Book Room'}
             </button>
           </article>
         </aside>
