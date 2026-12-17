@@ -281,29 +281,6 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         {renderNavGroup('Reception & Rooms', receptionNavItems)}
         {renderNavGroup('Restaurant & Admin', operationsNavItems)}
       </nav>
-
-      {/* Pinned Health Footer */}
-      <div className="border-t border-white/10 bg-black/15 px-4 py-3 text-[11px] text-soft-sage">
-        <div className="flex items-center justify-between">
-          <span>API / Database</span>
-          <span
-            className={`inline-flex items-center gap-1.5 font-mono font-medium ${
-              health?.services.database === 'ok' ? 'text-neon-sage' : 'text-amber'
-            }`}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                health?.services.database === 'ok' ? 'bg-neon-sage' : 'bg-amber'
-              }`}
-            />
-            {health?.services.database === 'ok' ? 'Connected' : 'Checking'}
-          </span>
-        </div>
-        <div className="mt-1 flex items-center justify-between">
-          <span>Redis Cache</span>
-          <span className="font-mono text-white/80">{health?.services.redis || 'disabled'}</span>
-        </div>
-      </div>
     </>
   );
 
@@ -342,24 +319,6 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
             >
               <LayoutDashboard className="h-4 w-4" />
             </button>
-            {properties.length > 0 && (
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-medium text-light-on-surface-variant">
-                  Property:
-                </span>
-                <select
-                  value={selectedPropertyId ?? ''}
-                  onChange={(e) => setSelectedPropertyId(e.target.value || null)}
-                  className="rounded-xl border border-light-outline-variant bg-light-surface px-3 py-1.5 text-sm font-medium text-light-on-surface focus:border-light-primary focus:outline-none"
-                >
-                  {properties.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.code})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
           </div>
 
           <div className="flex items-center gap-3">
