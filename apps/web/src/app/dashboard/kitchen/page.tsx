@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { DashboardShell } from '@/components/dashboard-shell';
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api-client';
 
@@ -90,8 +89,7 @@ export default function KitchenDisplayAndBillingPage() {
   );
 
   return (
-    <DashboardShell>
-      <div className="rounded-3xl bg-dark-background text-dark-on-background p-6 space-y-6">
+    <div className="rounded-3xl bg-dark-background text-dark-on-background p-6 space-y-6">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-dark-outline-variant pb-4">
           <div>
             <h1 className="font-headline text-2xl font-semibold text-dark-on-background">
@@ -314,6 +312,5 @@ export default function KitchenDisplayAndBillingPage() {
           </section>
         </div>
       </div>
-    </DashboardShell>
   );
 }

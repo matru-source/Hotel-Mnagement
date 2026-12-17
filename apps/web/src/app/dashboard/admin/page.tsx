@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { DashboardShell } from '@/components/dashboard-shell';
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api-client';
 
@@ -262,8 +261,7 @@ export default function SuperAdminDashboardPage() {
   }
 
   return (
-    <DashboardShell>
-      <div className="space-y-6">
+    <div className="space-y-6">
         <header>
           <h1 className="font-headline text-2xl font-semibold">
             Super Admin — Approvals &amp; Dynamic Settings
@@ -718,6 +716,5 @@ export default function SuperAdminDashboardPage() {
           </div>
         </section>
       </div>
-    </DashboardShell>
   );
 }

@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { DashboardShell } from '@/components/dashboard-shell';
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api-client';
 
@@ -108,8 +107,7 @@ export default function WaiterPage() {
   const readyOrders = orders.filter((o) => o.status === 'READY');
 
   return (
-    <DashboardShell>
-      <div className="max-w-2xl mx-auto space-y-5">
+    <div className="max-w-2xl mx-auto space-y-5">
         <header className="flex flex-col gap-3 border-b border-light-outline-variant pb-4">
           <div className="flex items-center justify-between">
             <div>
@@ -312,6 +310,5 @@ export default function WaiterPage() {
           </span>
         </footer>
       </div>
-    </DashboardShell>
   );
 }

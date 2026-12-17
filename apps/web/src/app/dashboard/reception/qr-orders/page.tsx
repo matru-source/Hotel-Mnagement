@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { DashboardShell } from '@/components/dashboard-shell';
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api-client';
 
@@ -125,8 +124,7 @@ export default function ReceptionQrOrdersPage() {
   const historyOrders = orders.filter((o) => o.status !== 'PENDING_RECEPTION');
 
   return (
-    <DashboardShell>
-      <div className="space-y-6">
+    <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="font-headline text-2xl font-semibold text-light-on-background">
@@ -324,6 +322,5 @@ export default function ReceptionQrOrdersPage() {
           )}
         </section>
       </div>
-    </DashboardShell>
   );
 }

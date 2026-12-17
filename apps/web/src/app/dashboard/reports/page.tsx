@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { DashboardShell } from '@/components/dashboard-shell';
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api-client';
 
@@ -93,8 +92,7 @@ export default function AdminReportsPage() {
   }
 
   return (
-    <DashboardShell>
-      <div className="space-y-6">
+    <div className="space-y-6">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-light-outline-variant pb-4">
           <div>
             <h1 className="font-headline text-2xl font-semibold">Super Admin Reports</h1>
@@ -450,6 +448,5 @@ export default function AdminReportsPage() {
           </div>
         )}
       </div>
-    </DashboardShell>
   );
 }

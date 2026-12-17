@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { DashboardShell } from '@/components/dashboard-shell';
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api-client';
 
@@ -186,8 +185,7 @@ export default function ProcurementPage() {
   const lowStockItems = inventory.filter((i) => i.isLowStock);
 
   return (
-    <DashboardShell>
-      <div className="space-y-6">
+    <div className="space-y-6">
         <header className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="font-headline text-2xl font-semibold">
@@ -454,6 +452,5 @@ export default function ProcurementPage() {
           </form>
         </section>
       </div>
-    </DashboardShell>
   );
 }
