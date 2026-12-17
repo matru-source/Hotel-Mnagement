@@ -84,7 +84,7 @@ export class RestaurantController {
   @Get('properties/:propertyId/restaurant/menu')
   @RequirePermissions(PERMISSION_CODES.PROPERTY_VIEW)
   getMenu(@Param('propertyId') propertyId: string) {
-    return this.restaurantService.getPublicMenuAndMeals(propertyId);
+    return this.restaurantService.getPublicMenuAndMeals(propertyId, true);
   }
 
   @Post('properties/:propertyId/restaurant/orders/:orderId/reception-confirm')

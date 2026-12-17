@@ -89,6 +89,15 @@ export default function SuperAdminDashboardPage() {
     price: '',
     isVeg: true,
   });
+  const [editingDish, setEditingDish] = useState<{
+    id: string;
+    categoryId: string;
+    name: string;
+    price: string;
+    isVeg: boolean;
+    isAvailable: boolean;
+  } | null>(null);
+  const [mealEdits, setMealEdits] = useState<Record<string, string>>({});
   const [tab, setTab] = useState<'food' | 'room' | 'po'>('food');
   const [loading, setLoading] = useState(true);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -114,7 +123,22 @@ export default function SuperAdminDashboardPage() {
       setSettings(setRes);
       setCategories(menuRes.categories || []);
       setMenuItems(menuRes.items || []);
-      setMeals(menuRes.meals || []);
+      const MEAL_ORDER: Record<string, number> = {
+        BREAKFAST: 1,
+        BRUNCH: 2,
+        LUNCH: 3,
+        SNACKS: 4,
+        DINNER: 5,
+      };
+      const sortedMeals = [...(menuRes.meals || [])].sort(
+        (a, b) => (MEAL_ORDER[a.period] ?? 99) - (MEAL_ORDER[b.period] ?? 99),
+      );
+      setMeals(sortedMeals);
+      const initialEdits: Record<string, string> = {};
+      sortedMeals.forEach((m) => {
+        initialEdits[m.id] = String(Number(m.pricePerPersonDay));
+      });
+      setMealEdits(initialEdits);
       if (menuRes.categories?.length) {
         setNewDish((prev) =>
           prev.categoryId ? prev : { ...prev, categoryId: menuRes.categories[0].id },
@@ -252,18 +276,44 @@ export default function SuperAdminDashboardPage() {
     }
   }
 
-  async function updateMealPrice(meal: MealPackageDto, newPrice: number) {
+  async function saveDishEdit() {
+    if (!selectedPropertyId || !editingDish) return;
+    setError(null);
+    try {
+      await apiFetch(`/properties/${selectedPropertyId}/restaurant/menu/items`, {
+        method: 'POST',
+        body: JSON.stringify({
+          id: editingDish.id,
+          categoryId: editingDish.categoryId,
+          name: editingDish.name.trim(),
+          price: Number(editingDish.price),
+          isVeg: editingDish.isVeg,
+          isAvailable: editingDish.isAvailable,
+        }),
+      });
+      setToast(`Updated ${editingDish.name}.`);
+      setEditingDish(null);
+      loadAll();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to update menu item');
+    }
+  }
+
+  async function updateMealPrice(meal: MealPackageDto, newPrice: number, isActive?: boolean) {
     if (!selectedPropertyId) return;
     setError(null);
     try {
       await apiFetch(`/properties/${selectedPropertyId}/restaurant/meals/${meal.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ pricePerPersonDay: newPrice }),
+        body: JSON.stringify({
+          pricePerPersonDay: newPrice,
+          ...(isActive !== undefined ? { isActive } : {}),
+        }),
       });
-      setToast(`Updated ${meal.name} rate to ₹${newPrice}/day.`);
+      setToast(`Updated ${meal.name} package.`);
       loadAll();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to update meal price');
+      setError(e instanceof Error ? e.message : 'Failed to update meal package');
     }
   }
 
@@ -667,28 +717,79 @@ export default function SuperAdminDashboardPage() {
               </button>
             </form>
 
-            <div className="max-h-56 overflow-y-auto divide-y divide-light-outline-variant text-sm">
-              {menuItems.map((m) => (
-                <div key={m.id} className="py-2 flex items-center justify-between gap-2">
-                  <span>
-                    {m.name} {m.isVeg ? '🟢' : '🔺'}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono">₹{Number(m.price).toFixed(2)}</span>
+            <div className="max-h-64 overflow-y-auto divide-y divide-light-outline-variant text-sm">
+              {menuItems.map((m) =>
+                editingDish?.id === m.id ? (
+                  <div key={m.id} className="py-2.5 flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={editingDish.name}
+                      onChange={(e) =>
+                        setEditingDish({ ...editingDish, name: e.target.value })
+                      }
+                      className="flex-1 min-w-[120px] rounded-lg border border-light-outline-variant px-2 py-1 text-xs"
+                    />
+                    <input
+                      type="number"
+                      value={editingDish.price}
+                      onChange={(e) =>
+                        setEditingDish({ ...editingDish, price: e.target.value })
+                      }
+                      className="w-20 rounded-lg border border-light-outline-variant px-2 py-1 text-xs font-mono"
+                    />
                     <button
                       type="button"
-                      onClick={() => toggleMenuAvailability(m)}
-                      className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                        m.isAvailable
-                          ? 'bg-success/15 text-success'
-                          : 'bg-light-surface-container text-light-on-surface-variant'
-                      }`}
+                      onClick={saveDishEdit}
+                      className="px-2.5 py-1 rounded-full bg-light-primary text-light-on-primary text-[11px] font-semibold"
                     >
-                      {m.isAvailable ? 'Available' : 'Hidden'}
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingDish(null)}
+                      className="px-2.5 py-1 rounded-full border border-light-outline-variant text-[11px] font-semibold"
+                    >
+                      Cancel
                     </button>
                   </div>
-                </div>
-              ))}
+                ) : (
+                  <div key={m.id} className="py-2 flex items-center justify-between gap-2">
+                    <span>
+                      {m.name} {m.isVeg ? '🟢' : '🔺'}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono">₹{Number(m.price).toFixed(2)}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingDish({
+                            id: m.id,
+                            categoryId: m.categoryId,
+                            name: m.name,
+                            price: String(Number(m.price)),
+                            isVeg: m.isVeg,
+                            isAvailable: m.isAvailable,
+                          })
+                        }
+                        className="px-2 py-0.5 rounded-full border border-light-outline-variant text-[11px] font-semibold hover:border-light-primary"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleMenuAvailability(m)}
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                          m.isAvailable
+                            ? 'bg-success/15 text-success'
+                            : 'bg-light-surface-container text-light-on-surface-variant'
+                        }`}
+                      >
+                        {m.isAvailable ? 'Available' : 'Hidden'}
+                      </button>
+                    </div>
+                  </div>
+                ),
+              )}
             </div>
           </div>
 
@@ -701,7 +802,7 @@ export default function SuperAdminDashboardPage() {
               {meals.map((meal) => (
                 <div
                   key={meal.id}
-                  className="rounded-xl bg-light-surface-container-low border border-light-outline-variant p-3 flex items-center justify-between gap-3"
+                  className="rounded-xl bg-light-surface-container-low border border-light-outline-variant p-3 flex flex-wrap items-center justify-between gap-3"
                 >
                   <div>
                     <div className="font-semibold text-sm">{meal.name}</div>
@@ -712,16 +813,42 @@ export default function SuperAdminDashboardPage() {
                   <div className="flex items-center gap-2">
                     <input
                       type="number"
-                      defaultValue={Number(meal.pricePerPersonDay)}
-                      onBlur={(e) => {
-                        const val = Number(e.target.value);
-                        if (val > 0 && val !== Number(meal.pricePerPersonDay)) {
-                          updateMealPrice(meal, val);
-                        }
-                      }}
-                      className="w-24 rounded-xl border border-light-outline-variant px-2.5 py-1 text-sm font-mono"
+                      value={mealEdits[meal.id] ?? String(Number(meal.pricePerPersonDay))}
+                      onChange={(e) =>
+                        setMealEdits((prev) => ({ ...prev, [meal.id]: e.target.value }))
+                      }
+                      className="w-20 rounded-xl border border-light-outline-variant px-2.5 py-1 text-sm font-mono"
                     />
                     <span className="text-xs text-light-on-surface-variant">₹/day</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateMealPrice(
+                          meal,
+                          Number(mealEdits[meal.id] ?? meal.pricePerPersonDay),
+                        )
+                      }
+                      className="px-3 py-1 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold"
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateMealPrice(
+                          meal,
+                          Number(mealEdits[meal.id] ?? meal.pricePerPersonDay),
+                          !meal.isActive,
+                        )
+                      }
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${
+                        meal.isActive
+                          ? 'bg-success/15 text-success'
+                          : 'bg-light-surface-container text-light-on-surface-variant'
+                      }`}
+                    >
+                      {meal.isActive ? 'Active' : 'Hidden'}
+                    </button>
                   </div>
                 </div>
               ))}

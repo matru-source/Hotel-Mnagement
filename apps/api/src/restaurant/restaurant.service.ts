@@ -39,20 +39,20 @@ export class RestaurantService {
     return first;
   }
 
-  async getPublicMenuAndMeals(propertyId?: string) {
+  async getPublicMenuAndMeals(propertyId?: string, includeHidden = false) {
     const property = await this.resolveDefaultProperty(propertyId);
     const [categories, items, meals, settings] = await Promise.all([
       this.prisma.menuCategory.findMany({
-        where: { propertyId: property.id, isActive: true },
+        where: { propertyId: property.id, ...(includeHidden ? {} : { isActive: true }) },
         orderBy: { sortOrder: 'asc' },
       }),
       this.prisma.menuItem.findMany({
-        where: { propertyId: property.id, isAvailable: true },
+        where: { propertyId: property.id, ...(includeHidden ? {} : { isAvailable: true }) },
         include: { category: { select: { name: true } } },
         orderBy: { name: 'asc' },
       }),
       this.prisma.mealPackage.findMany({
-        where: { propertyId: property.id, isActive: true },
+        where: { propertyId: property.id, ...(includeHidden ? {} : { isActive: true }) },
         orderBy: { pricePerPersonDay: 'asc' },
       }),
       this.prisma.propertySettings.findUnique({
