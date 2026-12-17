@@ -1,0 +1,26 @@
+{
+  "name": "hotel-restaurant-management",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Hotel & Restaurant Management System - Modular Monolith",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:api": "npm --workspace=@hrms/api run start:dev",
+    "dev:web": "npm --workspace=@hrms/web run dev",
+    "build": "npm --workspace=@hrms/shared run build && npm --workspace=@hrms/api run build && npm --workspace=@hrms/web run build",
+    "test": "npm --workspace=@hrms/api test",
+    "test:e2e": "npm --workspace=@hrms/api run test:e2e",
+    "test:db": "npm --workspace=@hrms/api run test:db",
+    "prisma:generate": "npm --workspace=@hrms/api run prisma:generate",
+    "prisma:migrate": "npm --workspace=@hrms/api run prisma:migrate",
+    "prisma:seed": "npm --workspace=@hrms/api run prisma:seed",
+    "lint": "npm --workspace=@hrms/api run lint && npm --workspace=@hrms/web run lint"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  }
+}

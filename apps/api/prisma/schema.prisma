@@ -1,0 +1,1181 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum PropertyType {
+  HOTEL
+  RESTAURANT
+  HOTEL_AND_RESTAURANT
+}
+
+enum RoomOccupancyStatus {
+  VACANT
+  OCCUPIED
+  OUT_OF_SERVICE
+}
+
+enum RoomCleaningStatus {
+  CLEAN
+  DIRTY
+  IN_PROGRESS
+  INSPECTED
+}
+
+enum BookingStatus {
+  RESERVED
+  CHECKED_IN
+  CHECKED_OUT
+  CANCELLED
+  NO_SHOW
+  PENDING_PAYMENT
+}
+
+enum BookingSource {
+  STAFF
+  ONLINE_WEB
+}
+
+enum BookingPaymentStatus {
+  PENDING
+  ORDER_CREATION_UNCERTAIN
+  VERIFIED
+  FAILED
+  EXPIRED
+  REFUND_REQUIRED
+  REFUNDED
+}
+
+enum BookingPaymentRefundStatus {
+  PENDING
+  CONFIRMED
+  FAILED
+}
+
+enum BookingPaymentEventType {
+  ORDER_RESERVED
+  ORDER_CREATED
+  ORDER_CREATION_FAILED
+  ORDER_CREATION_UNCERTAIN
+  ORDER_RECOVERED
+  CALLBACK_VERIFIED
+  CALLBACK_FAILED
+  HOLD_EXPIRED
+  LATE_PAYMENT_REFUND_REQUIRED
+  DUPLICATE_PAYMENT_REFUND_REQUIRED
+  AMOUNT_MISMATCH_REFUND_REQUIRED
+  CANCELLATION_REFUND_REQUIRED
+  BOOKING_MARKED_NO_SHOW
+  REFUND_INITIATED
+  REFUND_CONFIRMED
+  REFUND_FAILED
+  REFUND_UNCERTAIN
+  REFUND_AMOUNT_MISMATCH
+}
+
+enum FolioStatus {
+  OPEN
+  SETTLED
+  CLOSED_WITH_BALANCE
+}
+
+enum FolioChargeSource {
+  ROOM_NIGHT
+  MANUAL_CHARGE
+  ADJUSTMENT
+  ROOM_QR_FOOD
+  ADVANCE_MEAL
+  LATE_CHECKOUT_DAY2
+}
+
+enum MealPeriod {
+  BREAKFAST
+  BRUNCH
+  LUNCH
+  SNACKS
+  DINNER
+}
+
+enum FoodOrderSource {
+  ROOM_QR
+  TABLE_QR
+  WAITER_DIRECT
+}
+
+enum FoodOrderStatus {
+  PENDING_RECEPTION
+  PENDING_WAITER
+  SENT_TO_KITCHEN
+  ACCEPTED
+  PREPARING
+  READY
+  DELIVERED
+  CANCELLED
+  REJECTED
+}
+
+enum FoodOrderPaymentMode {
+  ROOM_FOLIO
+  ONLINE
+  CASH
+  CARD
+  UPI
+}
+
+enum FoodOrderPaymentStatus {
+  UNPAID
+  PAID
+  ADDED_TO_FOLIO
+}
+
+enum ApprovalRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ProcurementCategory {
+  KITCHEN
+  ROOMS
+}
+
+enum PurchaseOrderStatus {
+  PENDING_ADMIN_APPROVAL
+  APPROVED
+  REJECTED
+  PARTIALLY_RECEIVED
+  RECEIVED
+}
+
+enum PaymentTransactionType {
+  PAYMENT
+  REFUND
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  BANK_TRANSFER
+  MOBILE_WALLET
+  OTHER
+}
+
+enum PaymentStatus {
+  COMPLETED
+  VOIDED
+}
+
+model Organization {
+  id         String     @id @default(uuid()) @db.Uuid
+  name       String     @db.VarChar(150)
+  slug       String     @unique @db.VarChar(100)
+  isActive   Boolean    @default(true) @map("is_active")
+  createdAt  DateTime   @default(now()) @map("created_at")
+  updatedAt  DateTime   @updatedAt @map("updated_at")
+
+  properties       Property[]
+  roles            Role[]
+  users            User[]
+  auditLogs        AuditLog[]
+  roomTypes        RoomType[]
+  rooms            Room[]
+  roomCleaningLogs RoomCleaningLog[]
+  guests                Guest[]
+  bookingGroups         BookingGroup[]
+  bookings              Booking[]
+  bookingPaymentAttempts BookingPaymentAttempt[]
+  bookingPaymentRefunds  BookingPaymentRefund[]
+  bookingPaymentEvents   BookingPaymentEvent[]
+  roomFolios            RoomFolio[]
+  folioLineItems   FolioLineItem[]
+  payments         Payment[]
+  propertySettings         PropertySettings[]
+  restaurantTables         RestaurantTable[]
+  menuCategories           MenuCategory[]
+  menuItems                MenuItem[]
+  mealPackages             MealPackage[]
+  bookingMealPlans         BookingMealPlan[]
+  foodOrders               FoodOrder[]
+  foodOrderItems           FoodOrderItem[]
+  foodCancellationRequests FoodCancellationRequest[]
+  roomCancellationRequests RoomCancellationRequest[]
+  suppliers                Supplier[]
+  inventoryItems           InventoryItem[]
+  purchaseOrders           PurchaseOrder[]
+  purchaseOrderItems       PurchaseOrderItem[]
+  stockMovements           StockMovement[]
+
+  @@map("organizations")
+}
+
+model Property {
+  id             String             @id @default(uuid()) @db.Uuid
+  organizationId String             @map("organization_id") @db.Uuid
+  name           String             @db.VarChar(150)
+  code           String             @db.VarChar(40)
+  type           PropertyType       @default(HOTEL_AND_RESTAURANT)
+  timezone       String             @default("UTC") @db.VarChar(64)
+  currency       String             @default("USD") @db.VarChar(10)
+  address        String?            @db.VarChar(255)
+  phone          String?            @db.VarChar(40)
+  email          String?            @db.VarChar(150)
+  isActive       Boolean            @default(true) @map("is_active")
+  createdAt      DateTime           @default(now()) @map("created_at")
+  updatedAt      DateTime           @updatedAt @map("updated_at")
+
+  organization        Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userPropertyRoles   UserPropertyRole[]
+  auditLogs           AuditLog[]
+  roomTypes           RoomType[]
+  rooms               Room[]
+  roomCleaningLogs       RoomCleaningLog[]
+  bookingGroups          BookingGroup[]
+  bookings               Booking[]
+  bookingPaymentAttempts BookingPaymentAttempt[]
+  bookingPaymentRefunds  BookingPaymentRefund[]
+  bookingPaymentEvents   BookingPaymentEvent[]
+  roomFolios             RoomFolio[]
+  folioLineItems      FolioLineItem[]
+  payments            Payment[]
+  settings                 PropertySettings?
+  restaurantTables         RestaurantTable[]
+  menuCategories           MenuCategory[]
+  menuItems                MenuItem[]
+  mealPackages             MealPackage[]
+  bookingMealPlans         BookingMealPlan[]
+  foodOrders               FoodOrder[]
+  foodOrderItems           FoodOrderItem[]
+  foodCancellationRequests FoodCancellationRequest[]
+  roomCancellationRequests RoomCancellationRequest[]
+  suppliers                Supplier[]
+  inventoryItems           InventoryItem[]
+  purchaseOrders           PurchaseOrder[]
+  purchaseOrderItems       PurchaseOrderItem[]
+  stockMovements           StockMovement[]
+
+  @@unique([organizationId, code])
+  // Composite FK target enabling PostgreSQL same-organization enforcement on child tables
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@map("properties")
+}
+
+model Permission {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique @db.VarChar(80)
+  module      String           @db.VarChar(60)
+  description String           @db.VarChar(255)
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model Role {
+  id             String             @id @default(uuid()) @db.Uuid
+  organizationId String             @map("organization_id") @db.Uuid
+  code           String             @db.VarChar(60)
+  name           String             @db.VarChar(100)
+  description    String?            @db.VarChar(255)
+  isSystem       Boolean            @default(false) @map("is_system")
+  createdAt      DateTime           @default(now()) @map("created_at")
+  updatedAt      DateTime           @updatedAt @map("updated_at")
+
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  rolePermissions   RolePermission[]
+  userPropertyRoles UserPropertyRole[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId])
+  @@map("roles")
+}
+
+model RolePermission {
+  roleId       String     @map("role_id") @db.Uuid
+  permissionId String     @map("permission_id") @db.Uuid
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model User {
+  id             String             @id @default(uuid()) @db.Uuid
+  organizationId String             @map("organization_id") @db.Uuid
+  email          String             @db.VarChar(150)
+  username       String             @db.VarChar(80)
+  passwordHash   String             @map("password_hash") @db.VarChar(255)
+  firstName      String             @map("first_name") @db.VarChar(80)
+  lastName       String             @map("last_name") @db.VarChar(80)
+  phone          String?            @db.VarChar(40)
+  isActive       Boolean            @default(true) @map("is_active")
+  lastLoginAt    DateTime?          @map("last_login_at")
+  createdAt      DateTime           @default(now()) @map("created_at")
+  updatedAt      DateTime           @updatedAt @map("updated_at")
+
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userPropertyRoles UserPropertyRole[]
+  refreshTokens     RefreshToken[]
+  auditLogs         AuditLog[]         @relation("AuditActor")
+
+  cleaningLogsUpdated     RoomCleaningLog[] @relation("CleaningLogUpdatedBy")
+  bookingsCreated         Booking[]         @relation("BookingCreatedBy")
+  bookingsCheckedIn       Booking[]         @relation("BookingCheckedInBy")
+  bookingsCheckedOut      Booking[]              @relation("BookingCheckedOutBy")
+  bookingsCancelled       Booking[]              @relation("BookingCancelledBy")
+  bookingRefundsRequested BookingPaymentRefund[] @relation("BookingRefundRequestedBy")
+  bookingPaymentEvents    BookingPaymentEvent[]  @relation("BookingPaymentEventActor")
+  folioOverridesApproved  RoomFolio[]            @relation("FolioCheckoutOverrideBy")
+  folioLineItemsPosted    FolioLineItem[]   @relation("FolioItemPostedBy")
+  folioLineItemsVoided    FolioLineItem[]   @relation("FolioItemVoidedBy")
+  paymentsReceived        Payment[]         @relation("PaymentReceivedBy")
+  paymentsVoided          Payment[]         @relation("PaymentVoidedBy")
+  roomsSupervised         Room[]            @relation("RoomSupervisorVerifiedBy")
+  foodOrdersCreated       FoodOrder[]       @relation("FoodOrderCreatedBy")
+  foodOrdersApproved      FoodOrder[]       @relation("FoodOrderApprovedBy")
+  foodCancelRequested     FoodCancellationRequest[] @relation("FoodCancelRequestedBy")
+  foodCancelReviewed      FoodCancellationRequest[] @relation("FoodCancelReviewedBy")
+  roomCancelRequested     RoomCancellationRequest[] @relation("RoomCancelRequestedBy")
+  roomCancelReviewed      RoomCancellationRequest[] @relation("RoomCancelReviewedBy")
+  purchaseOrdersCreated   PurchaseOrder[]   @relation("PurchaseOrderCreatedBy")
+  purchaseOrdersApproved  PurchaseOrder[]   @relation("PurchaseOrderApprovedBy")
+  stockMovementsCreated   StockMovement[]   @relation("StockMovementCreatedBy")
+
+  @@unique([organizationId, email])
+  @@unique([organizationId, username])
+  @@index([organizationId])
+  @@map("users")
+}
+
+model UserPropertyRole {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  propertyId String?   @map("property_id") @db.Uuid
+  roleId     String    @map("role_id") @db.Uuid
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  property Property? @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  role     Role      @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, propertyId, roleId])
+  @@index([userId])
+  @@index([propertyId])
+  @@index([roleId])
+  @@map("user_property_roles")
+}
+
+model RefreshToken {
+  id                String    @id @default(uuid()) @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  familyId          String    @map("family_id") @db.Uuid
+  tokenHash         String    @unique @map("token_hash") @db.VarChar(128)
+  expiresAt         DateTime  @map("expires_at")
+  revokedAt         DateTime? @map("revoked_at")
+  replacedByTokenId String?   @map("replaced_by_token_id") @db.Uuid
+  userAgent         String?   @map("user_agent") @db.VarChar(255)
+  ipAddress         String?   @map("ip_address") @db.VarChar(64)
+  createdAt         DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+model AuditLog {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  propertyId     String?   @map("property_id") @db.Uuid
+  actorUserId    String?   @map("actor_user_id") @db.Uuid
+  action         String    @db.VarChar(100)
+  entityType     String    @map("entity_type") @db.VarChar(80)
+  entityId       String?   @map("entity_id") @db.VarChar(100)
+  metadata       Json?     @db.JsonB
+  ipAddress      String?   @map("ip_address") @db.VarChar(64)
+  userAgent      String?   @map("user_agent") @db.VarChar(255)
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  property     Property?    @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+  actor        User?        @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([actorUserId])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
+
+model RoomType {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  propertyId     String   @map("property_id") @db.Uuid
+  code           String   @db.VarChar(40)
+  name           String   @db.VarChar(120)
+  description    String?  @db.VarChar(255)
+  baseRate       Decimal  @map("base_rate") @db.Decimal(12, 2)
+  maxOccupancy   Int      @default(2) @map("max_occupancy")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property     Property     @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  rooms        Room[]
+  bookings     Booking[]
+
+  @@unique([propertyId, code])
+  // Composite FK target enabling PostgreSQL same-organization + same-property enforcement
+  @@unique([id, organizationId, propertyId])
+  @@index([organizationId, propertyId])
+  @@map("room_types")
+}
+
+model Room {
+  id              String              @id @default(uuid()) @db.Uuid
+  organizationId  String              @map("organization_id") @db.Uuid
+  propertyId      String              @map("property_id") @db.Uuid
+  roomTypeId      String              @map("room_type_id") @db.Uuid
+  roomNumber      String              @map("room_number") @db.VarChar(30)
+  floor           String?             @db.VarChar(20)
+  occupancyStatus RoomOccupancyStatus @default(VACANT) @map("occupancy_status")
+  cleaningStatus  RoomCleaningStatus  @default(CLEAN) @map("cleaning_status")
+  supervisorVerifiedAt       DateTime?  @map("supervisor_verified_at")
+  supervisorVerifiedByUserId String?    @map("supervisor_verified_by_user_id") @db.Uuid
+  isActive        Boolean             @default(true) @map("is_active")
+  notes           String?             @db.VarChar(255)
+  createdAt       DateTime            @default(now()) @map("created_at")
+  updatedAt       DateTime            @updatedAt @map("updated_at")
+
+  organization       Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property           Property          @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  roomType           RoomType          @relation(fields: [roomTypeId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Restrict)
+  supervisorVerifiedBy User?           @relation("RoomSupervisorVerifiedBy", fields: [supervisorVerifiedByUserId], references: [id], onDelete: SetNull)
+  cleaningLogs       RoomCleaningLog[]
+  bookings           Booking[]
+  foodOrders         FoodOrder[]
+
+  @@unique([propertyId, roomNumber])
+  // Composite FK target enabling PostgreSQL same-organization + same-property enforcement
+  @@unique([id, organizationId, propertyId])
+  @@index([propertyId, occupancyStatus, cleaningStatus])
+  @@map("rooms")
+}
+
+model RoomCleaningLog {
+  id              String             @id @default(uuid()) @db.Uuid
+  organizationId  String             @map("organization_id") @db.Uuid
+  propertyId      String             @map("property_id") @db.Uuid
+  roomId          String             @map("room_id") @db.Uuid
+  previousStatus  RoomCleaningStatus @map("previous_status")
+  newStatus       RoomCleaningStatus @map("new_status")
+  updatedByUserId String             @map("updated_by_user_id") @db.Uuid
+  checklistJson   Json?              @map("checklist_json") @db.JsonB
+  notes           String?            @db.VarChar(255)
+  createdAt       DateTime           @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property     Property     @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  room         Room         @relation(fields: [roomId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Restrict)
+  updatedBy    User         @relation("CleaningLogUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([roomId, createdAt])
+  @@index([organizationId, propertyId])
+  @@map("room_cleaning_logs")
+}
+
+model Guest {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  firstName      String   @map("first_name") @db.VarChar(80)
+  lastName       String   @map("last_name") @db.VarChar(80)
+  email          String?  @db.VarChar(150)
+  phone          String?  @db.VarChar(40)
+  idType         String?  @map("id_type") @db.VarChar(40)
+  idNumberLast4  String?  @map("id_number_last4") @db.VarChar(8)
+  nationality    String?  @db.VarChar(80)
+  address        String?  @db.VarChar(255)
+  notes          String?  @db.VarChar(255)
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  bookingGroups BookingGroup[]
+  bookings      Booking[]
+  roomFolios    RoomFolio[]
+
+  // Composite FK target ONLY (for same-organization enforcement on bookings/folios);
+  // business email uniqueness is enforced via partial unique index guests_org_email_unique_idx.
+  @@unique([id, organizationId])
+  @@index([organizationId, phone])
+  @@index([organizationId, lastName, firstName])
+  @@map("guests")
+}
+
+model BookingGroup {
+  id              String   @id @default(uuid()) @db.Uuid
+  organizationId  String   @map("organization_id") @db.Uuid
+  propertyId      String   @map("property_id") @db.Uuid
+  groupReference  String   @map("group_reference") @db.VarChar(40)
+  guestId         String   @map("guest_id") @db.Uuid
+  idempotencyKey  String   @map("idempotency_key") @db.VarChar(100)
+  lookupTokenHash String   @map("lookup_token_hash") @db.VarChar(128)
+  roomCount       Int      @map("room_count")
+  totalAmount     Decimal  @map("total_amount") @db.Decimal(12, 2)
+  currency        String   @db.VarChar(10)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  organization    Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property        Property                @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  guest           Guest                   @relation(fields: [guestId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  bookings        Booking[]
+  paymentAttempts BookingPaymentAttempt[]
+  paymentRefunds  BookingPaymentRefund[]
+  paymentEvents   BookingPaymentEvent[]
+
+  @@unique([propertyId, groupReference])
+  @@unique([propertyId, idempotencyKey])
+  @@unique([id, organizationId, propertyId])
+  @@index([organizationId, guestId])
+  @@map("booking_groups")
+}
+
+model Booking {
+  id                 String        @id @default(uuid()) @db.Uuid
+  organizationId     String        @map("organization_id") @db.Uuid
+  propertyId         String        @map("property_id") @db.Uuid
+  bookingNumber      String        @map("booking_number") @db.VarChar(40)
+  guestId            String        @map("guest_id") @db.Uuid
+  roomId             String        @map("room_id") @db.Uuid
+  roomTypeId         String        @map("room_type_id") @db.Uuid
+  bookingSource      BookingSource @default(STAFF) @map("booking_source")
+  bookingGroupId     String?       @map("booking_group_id") @db.Uuid
+  status             BookingStatus @default(RESERVED)
+  checkInDate        DateTime      @map("check_in_date") @db.Date
+  checkOutDate       DateTime      @map("check_out_date") @db.Date
+  paymentExpiresAt   DateTime?     @map("payment_expires_at")
+  checkedInAt        DateTime?     @map("checked_in_at")
+  checkedOutAt       DateTime?     @map("checked_out_at")
+  uniqueStayId       String?       @map("unique_stay_id") @db.VarChar(32)
+  stayIdExpiredAt    DateTime?     @map("stay_id_expired_at")
+  lateCheckoutApplied Boolean      @default(false) @map("late_checkout_applied")
+  extendedNights     Int           @default(0) @map("extended_nights")
+  adults             Int           @default(1)
+  children           Int           @default(0)
+  nightlyRate        Decimal       @map("nightly_rate") @db.Decimal(12, 2)
+  specialRequests    String?       @map("special_requests") @db.VarChar(500)
+  createdByUserId    String?       @map("created_by_user_id") @db.Uuid
+  checkedInByUserId  String?       @map("checked_in_by_user_id") @db.Uuid
+  checkedOutByUserId String?       @map("checked_out_by_user_id") @db.Uuid
+  cancelledByUserId  String?       @map("cancelled_by_user_id") @db.Uuid
+  cancellationReason String?       @map("cancellation_reason") @db.VarChar(255)
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property     Property      @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  guest        Guest         @relation(fields: [guestId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  room         Room          @relation(fields: [roomId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Restrict)
+  roomType     RoomType      @relation(fields: [roomTypeId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Restrict)
+  bookingGroup BookingGroup? @relation(fields: [bookingGroupId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Restrict)
+  createdBy    User?         @relation("BookingCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  checkedInBy  User?         @relation("BookingCheckedInBy", fields: [checkedInByUserId], references: [id], onDelete: Restrict)
+  checkedOutBy User?         @relation("BookingCheckedOutBy", fields: [checkedOutByUserId], references: [id], onDelete: Restrict)
+  cancelledBy  User?         @relation("BookingCancelledBy", fields: [cancelledByUserId], references: [id], onDelete: Restrict)
+  folio        RoomFolio?
+  mealPlans            BookingMealPlan[]
+  foodOrders           FoodOrder[]
+  cancellationRequests RoomCancellationRequest[]
+
+  @@unique([propertyId, bookingNumber])
+  @@unique([propertyId, uniqueStayId])
+  // Composite FK target enabling PostgreSQL same-organization + same-property enforcement on RoomFolio
+  @@unique([id, organizationId, propertyId])
+  @@index([propertyId, roomId, status, checkInDate, checkOutDate])
+  @@index([propertyId, bookingGroupId])
+  @@index([organizationId, guestId])
+  @@map("bookings")
+}
+
+model BookingPaymentAttempt {
+  id                String               @id @default(uuid()) @db.Uuid
+  organizationId    String               @map("organization_id") @db.Uuid
+  propertyId        String               @map("property_id") @db.Uuid
+  bookingGroupId    String               @map("booking_group_id") @db.Uuid
+  idempotencyKey    String               @map("idempotency_key") @db.VarChar(100)
+  provider          String               @db.VarChar(40)
+  providerOrderId   String?              @map("provider_order_id") @db.VarChar(120)
+  providerPaymentId String?              @map("provider_payment_id") @db.VarChar(120)
+  method            PaymentMethod
+  amount            Decimal              @db.Decimal(12, 2)
+  currency          String               @db.VarChar(10)
+  capturedAmount    Decimal?             @map("captured_amount") @db.Decimal(12, 2)
+  capturedCurrency  String?              @map("captured_currency") @db.VarChar(10)
+  refundedAmount    Decimal              @default(0) @map("refunded_amount") @db.Decimal(12, 2)
+  status            BookingPaymentStatus @default(PENDING)
+  failureReason     String?              @map("failure_reason") @db.VarChar(255)
+  refundReason      String?              @map("refund_reason") @db.VarChar(255)
+  verifiedAt        DateTime?            @map("verified_at")
+  refundedAt        DateTime?            @map("refunded_at")
+  createdAt         DateTime             @default(now()) @map("created_at")
+  updatedAt         DateTime             @updatedAt @map("updated_at")
+
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property     Property               @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  bookingGroup BookingGroup           @relation(fields: [bookingGroupId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Restrict)
+  refunds      BookingPaymentRefund[]
+  events       BookingPaymentEvent[]
+
+  @@unique([propertyId, idempotencyKey])
+  @@unique([id, organizationId, propertyId])
+  @@index([bookingGroupId, createdAt])
+  @@map("booking_payment_attempts")
+}
+
+model BookingPaymentRefund {
+  id                String                     @id @default(uuid()) @db.Uuid
+  organizationId    String                     @map("organization_id") @db.Uuid
+  propertyId        String                     @map("property_id") @db.Uuid
+  bookingGroupId    String                     @map("booking_group_id") @db.Uuid
+  attemptId         String                     @map("attempt_id") @db.Uuid
+  idempotencyKey    String                     @map("idempotency_key") @db.VarChar(100)
+  provider          String                     @db.VarChar(40)
+  refundProviderId  String?                    @map("refund_provider_id") @db.VarChar(120)
+  amount            Decimal                    @db.Decimal(12, 2)
+  currency          String                     @db.VarChar(10)
+  status            BookingPaymentRefundStatus @default(PENDING)
+  reason            String                     @db.VarChar(255)
+  requestedByUserId String                     @map("requested_by_user_id") @db.Uuid
+  confirmedAt       DateTime?                  @map("confirmed_at")
+  failureReason     String?                    @map("failure_reason") @db.VarChar(255)
+  createdAt         DateTime                   @default(now()) @map("created_at")
+  updatedAt         DateTime                   @updatedAt @map("updated_at")
+
+  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property     Property              @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  bookingGroup BookingGroup          @relation(fields: [bookingGroupId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Restrict)
+  attempt      BookingPaymentAttempt @relation(fields: [attemptId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Restrict)
+  requestedBy  User                  @relation("BookingRefundRequestedBy", fields: [requestedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([propertyId, idempotencyKey])
+  @@index([attemptId, createdAt])
+  @@map("booking_payment_refunds")
+}
+
+model BookingPaymentEvent {
+  id              String                  @id @default(uuid()) @db.Uuid
+  organizationId  String                  @map("organization_id") @db.Uuid
+  propertyId      String                  @map("property_id") @db.Uuid
+  bookingGroupId  String                  @map("booking_group_id") @db.Uuid
+  attemptId       String?                 @map("attempt_id") @db.Uuid
+  eventType       BookingPaymentEventType @map("event_type")
+  provider        String?                 @db.VarChar(40)
+  providerEventId String?                 @map("provider_event_id") @db.VarChar(120)
+  amount          Decimal?                @db.Decimal(12, 2)
+  currency        String?                 @db.VarChar(10)
+  payloadSummary  Json?                   @map("payload_summary") @db.JsonB
+  actorUserId     String?                 @map("actor_user_id") @db.Uuid
+  createdAt       DateTime                @default(now()) @map("created_at")
+
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property     Property               @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  bookingGroup BookingGroup           @relation(fields: [bookingGroupId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Restrict)
+  attempt      BookingPaymentAttempt? @relation(fields: [attemptId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Restrict)
+  actor        User?                  @relation("BookingPaymentEventActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([bookingGroupId, createdAt])
+  @@index([attemptId, createdAt])
+  @@map("booking_payment_events")
+}
+
+model RoomFolio {
+  id                       String      @id @default(uuid()) @db.Uuid
+  organizationId           String      @map("organization_id") @db.Uuid
+  propertyId               String      @map("property_id") @db.Uuid
+  bookingId                String      @unique @map("booking_id") @db.Uuid
+  guestId                  String      @map("guest_id") @db.Uuid
+  folioNumber              String      @map("folio_number") @db.VarChar(40)
+  status                   FolioStatus @default(OPEN)
+  currency                 String      @db.VarChar(10)
+  balanceSnapshot          Decimal     @default(0) @map("balance_snapshot") @db.Decimal(12, 2)
+  openedAt                 DateTime    @default(now()) @map("opened_at")
+  closedAt                 DateTime?   @map("closed_at")
+  checkoutOverrideReason   String?     @map("checkout_override_reason") @db.VarChar(255)
+  checkoutOverrideByUserId String?     @map("checkout_override_by_user_id") @db.Uuid
+  createdAt                DateTime    @default(now()) @map("created_at")
+  updatedAt                DateTime    @updatedAt @map("updated_at")
+
+  organization       Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property           Property        @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  booking            Booking         @relation(fields: [bookingId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Restrict)
+  guest              Guest           @relation(fields: [guestId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  checkoutOverrideBy User?           @relation("FolioCheckoutOverrideBy", fields: [checkoutOverrideByUserId], references: [id], onDelete: Restrict)
+  lineItems          FolioLineItem[]
+  payments           Payment[]
+
+  @@unique([propertyId, folioNumber])
+  @@unique([bookingId, organizationId, propertyId])
+  // Composite FK target enabling PostgreSQL same-organization + same-property enforcement
+  @@unique([id, organizationId, propertyId])
+  @@index([propertyId, status])
+  @@map("room_folios")
+}
+
+model FolioLineItem {
+  id                String            @id @default(uuid()) @db.Uuid
+  organizationId    String            @map("organization_id") @db.Uuid
+  propertyId        String            @map("property_id") @db.Uuid
+  folioId           String            @map("folio_id") @db.Uuid
+  sourceType        FolioChargeSource @map("source_type")
+  sourceReferenceId String?           @map("source_reference_id") @db.VarChar(100)
+  serviceDate       DateTime?         @map("service_date") @db.Date
+  description       String            @db.VarChar(255)
+  quantity          Int               @default(1)
+  unitAmount        Decimal           @map("unit_amount") @db.Decimal(12, 2)
+  totalAmount       Decimal           @map("total_amount") @db.Decimal(12, 2)
+  postedByUserId    String            @map("posted_by_user_id") @db.Uuid
+  isVoided          Boolean           @default(false) @map("is_voided")
+  voidedByUserId    String?           @map("voided_by_user_id") @db.Uuid
+  voidedAt          DateTime?         @map("voided_at")
+  voidReason        String?           @map("void_reason") @db.VarChar(255)
+  reversalOfItemId  String?           @map("reversal_of_item_id") @db.Uuid
+  postedAt          DateTime          @default(now()) @map("posted_at")
+
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property       Property        @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  folio          RoomFolio       @relation(fields: [folioId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Restrict)
+  postedBy       User            @relation("FolioItemPostedBy", fields: [postedByUserId], references: [id], onDelete: Restrict)
+  voidedBy       User?           @relation("FolioItemVoidedBy", fields: [voidedByUserId], references: [id], onDelete: Restrict)
+  reversalOfItem FolioLineItem?  @relation("FolioItemReversal", fields: [reversalOfItemId], references: [id], onDelete: Restrict)
+  reversals      FolioLineItem[] @relation("FolioItemReversal")
+
+  @@index([folioId, postedAt])
+  @@index([organizationId, propertyId])
+  @@map("folio_line_items")
+}
+
+model Payment {
+  id               String                 @id @default(uuid()) @db.Uuid
+  organizationId   String                 @map("organization_id") @db.Uuid
+  propertyId       String                 @map("property_id") @db.Uuid
+  folioId          String                 @map("folio_id") @db.Uuid
+  receiptNumber    String                 @map("receipt_number") @db.VarChar(40)
+  idempotencyKey   String                 @map("idempotency_key") @db.VarChar(100)
+  transactionType  PaymentTransactionType @default(PAYMENT) @map("transaction_type")
+  parentPaymentId  String?                @map("parent_payment_id") @db.Uuid
+  amount           Decimal                @db.Decimal(12, 2)
+  currency         String                 @db.VarChar(10)
+  method           PaymentMethod
+  status           PaymentStatus          @default(COMPLETED)
+  referenceNumber  String?                @map("reference_number") @db.VarChar(100)
+  notes            String?                @db.VarChar(255)
+  receivedByUserId String                 @map("received_by_user_id") @db.Uuid
+  voidedByUserId   String?                @map("voided_by_user_id") @db.Uuid
+  voidedAt         DateTime?              @map("voided_at")
+  voidReason       String?                @map("void_reason") @db.VarChar(255)
+  paidAt           DateTime               @default(now()) @map("paid_at")
+  createdAt        DateTime               @default(now()) @map("created_at")
+
+  organization  Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property      Property     @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  folio         RoomFolio    @relation(fields: [folioId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Restrict)
+  receivedBy    User         @relation("PaymentReceivedBy", fields: [receivedByUserId], references: [id], onDelete: Restrict)
+  voidedBy      User?        @relation("PaymentVoidedBy", fields: [voidedByUserId], references: [id], onDelete: Restrict)
+  parentPayment Payment?     @relation("PaymentRefundParent", fields: [parentPaymentId], references: [id], onDelete: Restrict)
+  refunds       Payment[]    @relation("PaymentRefundParent")
+
+  @@unique([propertyId, receiptNumber])
+  @@unique([propertyId, idempotencyKey])
+  @@index([folioId, paidAt])
+  @@index([parentPaymentId])
+  @@map("payments")
+}
+
+
+model PropertySettings {
+  id                     String   @id @default(uuid()) @db.Uuid
+  organizationId         String   @map("organization_id") @db.Uuid
+  propertyId             String   @unique @map("property_id") @db.Uuid
+  brandName              String   @default("Sylvana House") @map("brand_name") @db.VarChar(150)
+  brandTagline           String?  @default("18-Room Forest Sanctuary") @map("brand_tagline") @db.VarChar(255)
+  logoUrl                String?  @map("logo_url") @db.VarChar(500)
+  roomGstPercent         Decimal  @default(18.00) @map("room_gst_percent") @db.Decimal(5, 2)
+  foodGstPercent         Decimal  @default(5.00) @map("food_gst_percent") @db.Decimal(5, 2)
+  serviceChargePercent   Decimal  @default(0.00) @map("service_charge_percent") @db.Decimal(5, 2)
+  checkoutTime           String   @default("10:00") @map("checkout_time") @db.VarChar(10)
+  gracePeriodMinutes     Int      @default(15) @map("grace_period_minutes")
+  lateCheckoutCharge     Decimal  @default(0.00) @map("late_checkout_charge") @db.Decimal(12, 2)
+  lateCheckoutUseRoomRate Boolean @default(true) @map("late_checkout_use_room_rate")
+  createdAt              DateTime @default(now()) @map("created_at")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property     Property     @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([propertyId, organizationId])
+  @@index([organizationId])
+  @@map("property_settings")
+}
+
+model RestaurantTable {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  propertyId     String   @map("property_id") @db.Uuid
+  tableNumber    String   @map("table_number") @db.VarChar(20)
+  capacity       Int      @default(4)
+  qrCodeToken    String   @map("qr_code_token") @db.VarChar(80)
+  isOccupied     Boolean  @default(false) @map("is_occupied")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property     Property     @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  foodOrders   FoodOrder[]
+
+  @@unique([propertyId, tableNumber])
+  @@unique([propertyId, qrCodeToken])
+  @@unique([id, organizationId, propertyId])
+  @@index([organizationId, propertyId])
+  @@map("restaurant_tables")
+}
+
+model MenuCategory {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  propertyId     String   @map("property_id") @db.Uuid
+  name           String   @db.VarChar(80)
+  sortOrder      Int      @default(0) @map("sort_order")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property     Property     @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  items        MenuItem[]
+
+  @@unique([propertyId, name])
+  @@unique([id, organizationId, propertyId])
+  @@index([organizationId, propertyId])
+  @@map("menu_categories")
+}
+
+model MenuItem {
+  id              String   @id @default(uuid()) @db.Uuid
+  organizationId  String   @map("organization_id") @db.Uuid
+  propertyId      String   @map("property_id") @db.Uuid
+  categoryId      String   @map("category_id") @db.Uuid
+  name            String   @db.VarChar(120)
+  description     String?  @db.VarChar(255)
+  price           Decimal  @db.Decimal(12, 2)
+  isVeg           Boolean  @default(true) @map("is_veg")
+  imageUrl        String?  @map("image_url") @db.VarChar(500)
+  prepTimeMinutes Int      @default(15) @map("prep_time_minutes")
+  isAvailable     Boolean  @default(true) @map("is_available")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property     Property        @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  category     MenuCategory    @relation(fields: [categoryId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Restrict)
+  orderItems   FoodOrderItem[]
+
+  @@unique([id, organizationId, propertyId])
+  @@index([propertyId, categoryId, isAvailable])
+  @@map("menu_items")
+}
+
+model MealPackage {
+  id                 String     @id @default(uuid()) @db.Uuid
+  organizationId     String     @map("organization_id") @db.Uuid
+  propertyId         String     @map("property_id") @db.Uuid
+  period             MealPeriod
+  name               String     @db.VarChar(80)
+  description        String?    @db.VarChar(255)
+  pricePerPersonDay  Decimal    @map("price_per_person_day") @db.Decimal(12, 2)
+  servingWindow      String?    @map("serving_window") @db.VarChar(60)
+  imageUrl           String?    @map("image_url") @db.VarChar(500)
+  isActive           Boolean    @default(true) @map("is_active")
+  createdAt          DateTime   @default(now()) @map("created_at")
+  updatedAt          DateTime   @updatedAt @map("updated_at")
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property     Property          @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  bookingPlans BookingMealPlan[]
+
+  @@unique([propertyId, period])
+  @@unique([id, organizationId, propertyId])
+  @@index([organizationId, propertyId])
+  @@map("meal_packages")
+}
+
+model BookingMealPlan {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  propertyId     String   @map("property_id") @db.Uuid
+  bookingId      String   @map("booking_id") @db.Uuid
+  mealPackageId  String   @map("meal_package_id") @db.Uuid
+  guestsCount    Int      @map("guests_count")
+  nightsCount    Int      @map("nights_count")
+  unitPrice      Decimal  @map("unit_price") @db.Decimal(12, 2)
+  totalAmount    Decimal  @map("total_amount") @db.Decimal(12, 2)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property     Property     @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  booking      Booking      @relation(fields: [bookingId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Restrict)
+  mealPackage  MealPackage  @relation(fields: [mealPackageId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Restrict)
+
+  @@unique([bookingId, mealPackageId])
+  @@index([propertyId, bookingId])
+  @@map("booking_meal_plans")
+}
+
+model FoodOrder {
+  id                  String                 @id @default(uuid()) @db.Uuid
+  organizationId      String                 @map("organization_id") @db.Uuid
+  propertyId          String                 @map("property_id") @db.Uuid
+  orderNumber         String                 @map("order_number") @db.VarChar(40)
+  source              FoodOrderSource
+  status              FoodOrderStatus
+  roomId              String?                @map("room_id") @db.Uuid
+  bookingId           String?                @map("booking_id") @db.Uuid
+  uniqueStayIdUsed    String?                @map("unique_stay_id_used") @db.VarChar(32)
+  tableId             String?                @map("table_id") @db.Uuid
+  guestNotes          String?                @map("guest_notes") @db.VarChar(500)
+  subtotal            Decimal                @db.Decimal(12, 2)
+  taxAmount           Decimal                @default(0) @map("tax_amount") @db.Decimal(12, 2)
+  serviceChargeAmount Decimal                @default(0) @map("service_charge_amount") @db.Decimal(12, 2)
+  totalAmount         Decimal                @map("total_amount") @db.Decimal(12, 2)
+  paymentMode         FoodOrderPaymentMode   @default(CASH) @map("payment_mode")
+  paymentStatus       FoodOrderPaymentStatus @default(UNPAID) @map("payment_status")
+  paymentReference    String?                @map("payment_reference") @db.VarChar(120)
+  createdByUserId     String?                @map("created_by_user_id") @db.Uuid
+  approvedByUserId    String?                @map("approved_by_user_id") @db.Uuid
+  acceptedAt          DateTime?              @map("accepted_at")
+  preparedAt          DateTime?              @map("prepared_at")
+  readyAt             DateTime?              @map("ready_at")
+  deliveredAt         DateTime?              @map("delivered_at")
+  cancelledAt         DateTime?              @map("cancelled_at")
+  createdAt           DateTime               @default(now()) @map("created_at")
+  updatedAt           DateTime               @updatedAt @map("updated_at")
+
+  organization         Organization              @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property             Property                  @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  room                 Room?                     @relation(fields: [roomId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Restrict)
+  booking              Booking?                  @relation(fields: [bookingId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Restrict)
+  table                RestaurantTable?          @relation(fields: [tableId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Restrict)
+  createdBy            User?                     @relation("FoodOrderCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  approvedBy           User?                     @relation("FoodOrderApprovedBy", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+  items                FoodOrderItem[]
+  cancellationRequests FoodCancellationRequest[]
+
+  @@unique([propertyId, orderNumber])
+  @@unique([id, organizationId, propertyId])
+  @@index([propertyId, status, createdAt])
+  @@index([bookingId])
+  @@index([tableId])
+  @@map("food_orders")
+}
+
+model FoodOrderItem {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  propertyId     String   @map("property_id") @db.Uuid
+  foodOrderId    String   @map("food_order_id") @db.Uuid
+  menuItemId     String   @map("menu_item_id") @db.Uuid
+  itemName       String   @map("item_name") @db.VarChar(120)
+  quantity       Int      @default(1)
+  unitPrice      Decimal  @map("unit_price") @db.Decimal(12, 2)
+  totalPrice     Decimal  @map("total_price") @db.Decimal(12, 2)
+  notes          String?  @db.VarChar(255)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property     Property     @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  foodOrder    FoodOrder    @relation(fields: [foodOrderId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Cascade)
+  menuItem     MenuItem     @relation(fields: [menuItemId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Restrict)
+
+  @@index([foodOrderId])
+  @@map("food_order_items")
+}
+
+model FoodCancellationRequest {
+  id                String                @id @default(uuid()) @db.Uuid
+  organizationId    String                @map("organization_id") @db.Uuid
+  propertyId        String                @map("property_id") @db.Uuid
+  foodOrderId       String                @map("food_order_id") @db.Uuid
+  reason            String                @db.VarChar(255)
+  status            ApprovalRequestStatus @default(PENDING)
+  requestedByUserId String                @map("requested_by_user_id") @db.Uuid
+  reviewedByUserId  String?               @map("reviewed_by_user_id") @db.Uuid
+  reviewNote        String?               @map("review_note") @db.VarChar(255)
+  reviewedAt        DateTime?             @map("reviewed_at")
+  createdAt         DateTime              @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property     Property     @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  foodOrder    FoodOrder    @relation(fields: [foodOrderId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Restrict)
+  requestedBy  User         @relation("FoodCancelRequestedBy", fields: [requestedByUserId], references: [id], onDelete: Restrict)
+  reviewedBy   User?        @relation("FoodCancelReviewedBy", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([propertyId, status, createdAt])
+  @@index([foodOrderId])
+  @@map("food_cancellation_requests")
+}
+
+model RoomCancellationRequest {
+  id                String                @id @default(uuid()) @db.Uuid
+  organizationId    String                @map("organization_id") @db.Uuid
+  propertyId        String                @map("property_id") @db.Uuid
+  bookingId         String                @map("booking_id") @db.Uuid
+  reason            String                @db.VarChar(255)
+  status            ApprovalRequestStatus @default(PENDING)
+  requestedByUserId String                @map("requested_by_user_id") @db.Uuid
+  reviewedByUserId  String?               @map("reviewed_by_user_id") @db.Uuid
+  reviewNote        String?               @map("review_note") @db.VarChar(255)
+  reviewedAt        DateTime?             @map("reviewed_at")
+  createdAt         DateTime              @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property     Property     @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  booking      Booking      @relation(fields: [bookingId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Restrict)
+  requestedBy  User         @relation("RoomCancelRequestedBy", fields: [requestedByUserId], references: [id], onDelete: Restrict)
+  reviewedBy   User?        @relation("RoomCancelReviewedBy", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([propertyId, status, createdAt])
+  @@index([bookingId])
+  @@map("room_cancellation_requests")
+}
+
+model Supplier {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  propertyId     String   @map("property_id") @db.Uuid
+  name           String   @db.VarChar(150)
+  contactName    String?  @map("contact_name") @db.VarChar(100)
+  phone          String?  @db.VarChar(40)
+  email          String?  @db.VarChar(150)
+  address        String?  @db.VarChar(255)
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property       Property        @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  purchaseOrders PurchaseOrder[]
+
+  @@unique([id, organizationId, propertyId])
+  @@index([propertyId, isActive])
+  @@map("suppliers")
+}
+
+model InventoryItem {
+  id                String              @id @default(uuid()) @db.Uuid
+  organizationId    String              @map("organization_id") @db.Uuid
+  propertyId        String              @map("property_id") @db.Uuid
+  name              String              @db.VarChar(120)
+  sku               String              @db.VarChar(50)
+  category          ProcurementCategory
+  unit              String              @default("unit") @db.VarChar(30)
+  currentStock      Decimal             @default(0) @map("current_stock") @db.Decimal(12, 2)
+  minStockThreshold Decimal             @default(5) @map("min_stock_threshold") @db.Decimal(12, 2)
+  unitCost          Decimal             @default(0) @map("unit_cost") @db.Decimal(12, 2)
+  isActive          Boolean             @default(true) @map("is_active")
+  createdAt         DateTime            @default(now()) @map("created_at")
+  updatedAt         DateTime            @updatedAt @map("updated_at")
+
+  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property           Property            @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  purchaseOrderItems PurchaseOrderItem[]
+  stockMovements     StockMovement[]
+
+  @@unique([propertyId, sku])
+  @@unique([id, organizationId, propertyId])
+  @@index([propertyId, category])
+  @@map("inventory_items")
+}
+
+model PurchaseOrder {
+  id                String              @id @default(uuid()) @db.Uuid
+  organizationId    String              @map("organization_id") @db.Uuid
+  propertyId        String              @map("property_id") @db.Uuid
+  poNumber          String              @map("po_number") @db.VarChar(40)
+  supplierId        String              @map("supplier_id") @db.Uuid
+  category          ProcurementCategory
+  status            PurchaseOrderStatus @default(PENDING_ADMIN_APPROVAL)
+  totalAmount       Decimal             @default(0) @map("total_amount") @db.Decimal(12, 2)
+  notes             String?             @db.VarChar(255)
+  createdByUserId   String              @map("created_by_user_id") @db.Uuid
+  approvedByUserId  String?             @map("approved_by_user_id") @db.Uuid
+  approvedAt        DateTime?           @map("approved_at")
+  rejectedReason    String?             @map("rejected_reason") @db.VarChar(255)
+  receivedAt        DateTime?           @map("received_at")
+  createdAt         DateTime            @default(now()) @map("created_at")
+  updatedAt         DateTime            @updatedAt @map("updated_at")
+
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property       Property            @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  supplier       Supplier            @relation(fields: [supplierId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Restrict)
+  createdBy      User                @relation("PurchaseOrderCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  approvedBy     User?               @relation("PurchaseOrderApprovedBy", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+  items          PurchaseOrderItem[]
+  stockMovements StockMovement[]
+
+  @@unique([propertyId, poNumber])
+  @@unique([id, organizationId, propertyId])
+  @@index([propertyId, status, createdAt])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id              String   @id @default(uuid()) @db.Uuid
+  organizationId  String   @map("organization_id") @db.Uuid
+  propertyId      String   @map("property_id") @db.Uuid
+  purchaseOrderId String   @map("purchase_order_id") @db.Uuid
+  inventoryItemId String   @map("inventory_item_id") @db.Uuid
+  quantityOrdered Decimal  @map("quantity_ordered") @db.Decimal(12, 2)
+  quantityReceived Decimal @default(0) @map("quantity_received") @db.Decimal(12, 2)
+  unitCost        Decimal  @map("unit_cost") @db.Decimal(12, 2)
+  totalCost       Decimal  @map("total_cost") @db.Decimal(12, 2)
+
+  organization  Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property      Property      @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Cascade)
+  inventoryItem InventoryItem @relation(fields: [inventoryItemId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Restrict)
+
+  @@index([purchaseOrderId])
+  @@map("purchase_order_items")
+}
+
+model StockMovement {
+  id              String   @id @default(uuid()) @db.Uuid
+  organizationId  String   @map("organization_id") @db.Uuid
+  propertyId      String   @map("property_id") @db.Uuid
+  inventoryItemId String   @map("inventory_item_id") @db.Uuid
+  purchaseOrderId String?  @map("purchase_order_id") @db.Uuid
+  quantityDelta   Decimal  @map("quantity_delta") @db.Decimal(12, 2)
+  reason          String   @db.VarChar(255)
+  createdByUserId String   @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  property      Property       @relation(fields: [propertyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  inventoryItem InventoryItem  @relation(fields: [inventoryItemId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: Restrict)
+  purchaseOrder PurchaseOrder? @relation(fields: [purchaseOrderId, organizationId, propertyId], references: [id, organizationId, propertyId], onDelete: SetNull)
+  createdBy     User           @relation("StockMovementCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@index([inventoryItemId, createdAt])
+  @@map("stock_movements")
+}

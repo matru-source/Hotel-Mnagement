@@ -1,0 +1,641 @@
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import { DashboardShell } from '@/components/dashboard-shell';
+import { useAuth } from '@/contexts/auth-context';
+import { apiFetch } from '@/lib/api-client';
+
+interface ApprovalsResponse {
+  foodCancellations: Array<{
+    id: string;
+    reason: string;
+    status: string;
+    createdAt: string;
+    foodOrder: {
+      id: string;
+      orderNumber: string;
+      status: string;
+      readyAt?: string | null;
+      room?: { roomNumber: string } | null;
+      table?: { tableNumber: string } | null;
+      items: Array<{ itemName: string; quantity: number }>;
+    };
+    requestedBy?: { firstName: string; lastName: string };
+  }>;
+  roomCancellations: Array<{
+    id: string;
+    reason: string;
+    status: string;
+    booking: {
+      bookingNumber: string;
+      room?: { roomNumber: string };
+      guest?: { firstName: string; lastName: string };
+    };
+  }>;
+  purchaseOrders: Array<{
+    id: string;
+    poNumber: string;
+    category: string;
+    totalAmount: string | number;
+    supplier?: { name: string };
+  }>;
+}
+
+interface SettingsDto {
+  brandName: string;
+  roomGstPercent: string | number;
+  foodGstPercent: string | number;
+  serviceChargePercent: string | number;
+  checkoutTime: string;
+  gracePeriodMinutes: number;
+  lateCheckoutCharge: string | number;
+  lateCheckoutUseRoomRate: boolean;
+}
+
+interface MenuCategoryDto {
+  id: string;
+  name: string;
+}
+
+interface MenuItemDto {
+  id: string;
+  categoryId: string;
+  name: string;
+  description?: string | null;
+  price: string | number;
+  isVeg: boolean;
+  isAvailable: boolean;
+}
+
+interface MealPackageDto {
+  id: string;
+  period: string;
+  name: string;
+  pricePerPersonDay: string | number;
+  servingWindow?: string | null;
+  isActive: boolean;
+}
+
+export default function SuperAdminDashboardPage() {
+  const { selectedPropertyId } = useAuth();
+  const [approvals, setApprovals] = useState<ApprovalsResponse | null>(null);
+  const [settings, setSettings] = useState<SettingsDto | null>(null);
+  const [categories, setCategories] = useState<MenuCategoryDto[]>([]);
+  const [menuItems, setMenuItems] = useState<MenuItemDto[]>([]);
+  const [meals, setMeals] = useState<MealPackageDto[]>([]);
+  const [newDish, setNewDish] = useState({
+    categoryId: '',
+    name: '',
+    description: '',
+    price: '',
+    isVeg: true,
+  });
+  const [tab, setTab] = useState<'food' | 'room' | 'po'>('food');
+  const [toast, setToast] = useState<string | null>(null);
+
+  const loadAll = useCallback(async () => {
+    if (!selectedPropertyId) return;
+    try {
+      const [appRes, setRes, menuRes] = await Promise.all([
+        apiFetch<ApprovalsResponse>(`/properties/${selectedPropertyId}/admin/approvals`),
+        apiFetch<SettingsDto>(`/properties/${selectedPropertyId}/settings`),
+        apiFetch<{
+          categories: MenuCategoryDto[];
+          items: MenuItemDto[];
+          meals: MealPackageDto[];
+        }>(`/properties/${selectedPropertyId}/restaurant/menu`),
+      ]);
+      setApprovals(appRes);
+      setSettings(setRes);
+      setCategories(menuRes.categories || []);
+      setMenuItems(menuRes.items || []);
+      setMeals(menuRes.meals || []);
+      if (menuRes.categories?.length && !newDish.categoryId) {
+        setNewDish((prev) => ({ ...prev, categoryId: menuRes.categories[0].id }));
+      }
+    } catch {
+      // ignore
+    }
+  }, [selectedPropertyId, newDish.categoryId]);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  async function reviewFoodCancel(id: string, approve: boolean) {
+    if (!selectedPropertyId) return;
+    try {
+      await apiFetch(
+        `/properties/${selectedPropertyId}/admin/approvals/food-cancellation/${id}`,
+        { method: 'POST', body: JSON.stringify({ approve }) },
+      );
+      setToast(approve ? 'Food cancellation approved (₹0 charge).' : 'Food cancellation rejected.');
+      loadAll();
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : 'Action blocked');
+    }
+  }
+
+  async function reviewRoomCancel(id: string, approve: boolean) {
+    if (!selectedPropertyId) return;
+    await apiFetch(
+      `/properties/${selectedPropertyId}/admin/approvals/room-cancellation/${id}`,
+      { method: 'POST', body: JSON.stringify({ approve }) },
+    );
+    setToast(approve ? 'Room cancellation approved.' : 'Room cancellation rejected.');
+    loadAll();
+  }
+
+  async function reviewPo(poId: string, approve: boolean) {
+    if (!selectedPropertyId) return;
+    await apiFetch(
+      `/properties/${selectedPropertyId}/procurement/purchase-orders/${poId}/approve`,
+      { method: 'POST', body: JSON.stringify({ approve }) },
+    );
+    setToast(approve ? 'Purchase Order approved for receiving.' : 'Purchase Order rejected.');
+    loadAll();
+  }
+
+  async function saveSettings(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedPropertyId || !settings) return;
+    await apiFetch(`/properties/${selectedPropertyId}/settings`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        brandName: settings.brandName,
+        roomGstPercent: Number(settings.roomGstPercent),
+        foodGstPercent: Number(settings.foodGstPercent),
+        serviceChargePercent: Number(settings.serviceChargePercent),
+        checkoutTime: settings.checkoutTime,
+        gracePeriodMinutes: Number(settings.gracePeriodMinutes),
+        lateCheckoutCharge: Number(settings.lateCheckoutCharge),
+        lateCheckoutUseRoomRate: settings.lateCheckoutUseRoomRate,
+      }),
+    });
+    setToast('Dynamic GST, checkout & brand settings saved!');
+  }
+
+  async function addMenuItem(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedPropertyId || !newDish.categoryId || !newDish.name || !newDish.price) return;
+    await apiFetch(`/properties/${selectedPropertyId}/restaurant/menu/items`, {
+      method: 'POST',
+      body: JSON.stringify({
+        categoryId: newDish.categoryId,
+        name: newDish.name.trim(),
+        description: newDish.description.trim() || undefined,
+        price: Number(newDish.price),
+        isVeg: newDish.isVeg,
+        isAvailable: true,
+      }),
+    });
+    setNewDish((prev) => ({ ...prev, name: '', description: '', price: '' }));
+    setToast('Menu item added!');
+    loadAll();
+  }
+
+  async function updateMealPrice(meal: MealPackageDto, newPrice: number) {
+    if (!selectedPropertyId) return;
+    await apiFetch(`/properties/${selectedPropertyId}/restaurant/meals/${meal.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ pricePerPersonDay: newPrice }),
+    });
+    setToast(`Updated ${meal.name} rate to ₹${newPrice}/day.`);
+    loadAll();
+  }
+
+  return (
+    <DashboardShell>
+      <div className="space-y-6">
+        <header>
+          <h1 className="font-headline text-2xl font-semibold">
+            Super Admin — Approvals &amp; Dynamic Settings
+          </h1>
+          <p className="text-sm text-light-on-surface-variant">
+            Single Master Control for food/room cancellations, procurement PO approvals, GST, and
+            10:15 AM checkout rules.
+          </p>
+        </header>
+
+        {toast && (
+          <div className="rounded-xl bg-light-secondary/35 border border-light-secondary px-4 py-3 text-sm text-light-on-secondary">
+            {toast}
+          </div>
+        )}
+
+        {/* 3-Tab Approval Center */}
+        <section className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant pb-3">
+            <h2 className="font-headline text-lg font-semibold">Approval Center</h2>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setTab('food')}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold ${
+                  tab === 'food'
+                    ? 'bg-light-primary text-light-on-primary'
+                    : 'bg-light-surface-container-low border border-light-outline-variant'
+                }`}
+              >
+                Food Cancellations ({approvals?.foodCancellations.filter((f) => f.status === 'PENDING').length ?? 0})
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('room')}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold ${
+                  tab === 'room'
+                    ? 'bg-light-primary text-light-on-primary'
+                    : 'bg-light-surface-container-low border border-light-outline-variant'
+                }`}
+              >
+                Room Cancellations ({approvals?.roomCancellations.filter((r) => r.status === 'PENDING').length ?? 0})
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('po')}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold ${
+                  tab === 'po'
+                    ? 'bg-light-primary text-light-on-primary'
+                    : 'bg-light-surface-container-low border border-light-outline-variant'
+                }`}
+              >
+                Procurement POs ({approvals?.purchaseOrders.length ?? 0})
+              </button>
+            </div>
+          </div>
+
+          {tab === 'food' && (
+            <div className="space-y-3">
+              {approvals?.foodCancellations.length === 0 ? (
+                <p className="text-sm text-light-on-surface-variant">No food cancellation requests.</p>
+              ) : (
+                approvals?.foodCancellations.map((req) => {
+                  const isPrepared =
+                    req.foodOrder.status === 'READY' ||
+                    req.foodOrder.status === 'DELIVERED' ||
+                    Boolean(req.foodOrder.readyAt);
+                  return (
+                    <div
+                      key={req.id}
+                      className="rounded-xl bg-light-surface-container-low border border-light-outline-variant p-4 flex flex-wrap items-center justify-between gap-4"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-xs font-semibold text-light-primary">
+                            {req.foodOrder.orderNumber}
+                          </span>
+                          <span className="text-sm font-semibold">
+                            {req.foodOrder.room
+                              ? `Room ${req.foodOrder.room.roomNumber}`
+                              : `Table ${req.foodOrder.table?.tableNumber}`}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-light-surface border border-light-outline-variant text-xs">
+                            Kitchen: {req.foodOrder.status}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-light-surface-container text-xs font-semibold">
+                            {req.status}
+                          </span>
+                        </div>
+                        <p className="text-xs text-light-on-surface-variant">
+                          Reason: <strong>{req.reason}</strong>
+                        </p>
+                      </div>
+
+                      {req.status === 'PENDING' && (
+                        <div className="flex items-center gap-2">
+                          {isPrepared ? (
+                            <span className="px-3 py-1.5 rounded-full bg-error/10 border border-error text-error text-xs font-semibold">
+                              Cannot Approve — Food Already Prepared
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => reviewFoodCancel(req.id, true)}
+                              className="px-4 py-1.5 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold"
+                            >
+                              Approve Cancellation (₹0 Charge)
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => reviewFoodCancel(req.id, false)}
+                            className="px-4 py-1.5 rounded-full border border-light-outline-variant text-xs font-semibold"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+
+          {tab === 'room' && (
+            <div className="space-y-3">
+              {approvals?.roomCancellations.length === 0 ? (
+                <p className="text-sm text-light-on-surface-variant">No room cancellation requests.</p>
+              ) : (
+                approvals?.roomCancellations.map((req) => (
+                  <div
+                    key={req.id}
+                    className="rounded-xl bg-light-surface-container-low border border-light-outline-variant p-4 flex flex-wrap items-center justify-between gap-4"
+                  >
+                    <div>
+                      <span className="font-semibold text-sm">
+                        Booking {req.booking.bookingNumber} · Room {req.booking.room?.roomNumber} (
+                        {req.booking.guest?.firstName} {req.booking.guest?.lastName})
+                      </span>
+                      <p className="text-xs text-light-on-surface-variant">Reason: {req.reason}</p>
+                    </div>
+                    {req.status === 'PENDING' ? (
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => reviewRoomCancel(req.id, true)}
+                          className="px-4 py-1.5 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold"
+                        >
+                          Approve Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => reviewRoomCancel(req.id, false)}
+                          className="px-4 py-1.5 rounded-full border border-light-outline-variant text-xs font-semibold"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="px-2.5 py-1 rounded-full bg-light-surface-container text-xs font-semibold">
+                        {req.status}
+                      </span>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {tab === 'po' && (
+            <div className="space-y-3">
+              {approvals?.purchaseOrders.length === 0 ? (
+                <p className="text-sm text-light-on-surface-variant">
+                  No purchase orders awaiting Admin approval.
+                </p>
+              ) : (
+                approvals?.purchaseOrders.map((po) => (
+                  <div
+                    key={po.id}
+                    className="rounded-xl bg-light-surface-container-low border border-light-outline-variant p-4 flex flex-wrap items-center justify-between gap-4"
+                  >
+                    <div>
+                      <span className="font-mono text-sm font-semibold">{po.poNumber}</span> ·{' '}
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-light-surface border">
+                        {po.category}
+                      </span>{' '}
+                      · Supplier: <strong>{po.supplier?.name}</strong> ·{' '}
+                      <span className="font-mono">₹{Number(po.totalAmount).toFixed(2)}</span>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => reviewPo(po.id, true)}
+                        className="px-4 py-1.5 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold"
+                      >
+                        Approve PO
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => reviewPo(po.id, false)}
+                        className="px-4 py-1.5 rounded-full border border-error text-error text-xs font-semibold"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* Dynamic GST, Service Charge & 10:15 AM Checkout Settings */}
+        {settings && (
+          <form
+            onSubmit={saveSettings}
+            className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-4"
+          >
+            <h2 className="font-headline text-lg font-semibold">
+              Dynamic GST, Service Charge &amp; 10:00 AM Checkout Settings
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <label className="flex flex-col gap-1 text-xs font-semibold">
+                Brand Name
+                <input
+                  type="text"
+                  value={settings.brandName}
+                  onChange={(e) => setSettings({ ...settings, brandName: e.target.value })}
+                  className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-semibold">
+                Room GST (%)
+                <input
+                  type="number"
+                  step="0.5"
+                  value={settings.roomGstPercent}
+                  onChange={(e) => setSettings({ ...settings, roomGstPercent: e.target.value })}
+                  className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm font-mono"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-semibold">
+                Food GST (%)
+                <input
+                  type="number"
+                  step="0.5"
+                  value={settings.foodGstPercent}
+                  onChange={(e) => setSettings({ ...settings, foodGstPercent: e.target.value })}
+                  className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm font-mono"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-semibold">
+                Service Charge (%)
+                <input
+                  type="number"
+                  step="0.5"
+                  value={settings.serviceChargePercent}
+                  onChange={(e) =>
+                    setSettings({ ...settings, serviceChargePercent: e.target.value })
+                  }
+                  className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm font-mono"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-semibold">
+                Checkout Time (24h)
+                <input
+                  type="text"
+                  value={settings.checkoutTime}
+                  onChange={(e) => setSettings({ ...settings, checkoutTime: e.target.value })}
+                  className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm font-mono"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-semibold">
+                Grace Period (Minutes)
+                <input
+                  type="number"
+                  value={settings.gracePeriodMinutes}
+                  onChange={(e) =>
+                    setSettings({ ...settings, gracePeriodMinutes: Number(e.target.value) })
+                  }
+                  className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm font-mono"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={settings.lateCheckoutUseRoomRate}
+                  onChange={(e) =>
+                    setSettings({ ...settings, lateCheckoutUseRoomRate: e.target.checked })
+                  }
+                />
+                Use Room&apos;s Nightly Rate for Day-2 Late Checkout Charge
+              </label>
+
+              {!settings.lateCheckoutUseRoomRate && (
+                <label className="flex items-center gap-2 text-xs font-semibold">
+                  Fixed Day-2 Charge (₹):
+                  <input
+                    type="number"
+                    value={settings.lateCheckoutCharge}
+                    onChange={(e) =>
+                      setSettings({ ...settings, lateCheckoutCharge: e.target.value })
+                    }
+                    className="rounded-xl border border-light-outline-variant px-3 py-1.5 text-sm font-mono w-32"
+                  />
+                </label>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              className="px-6 py-2.5 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold"
+            >
+              Save Settings
+            </button>
+          </form>
+        )}
+
+        {/* Restaurant Menu & Advance Meal Packages Master */}
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Add Menu Item */}
+          <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-4">
+            <h2 className="font-headline text-lg font-semibold">
+              Restaurant Menu ({menuItems.length} Items)
+            </h2>
+            <form onSubmit={addMenuItem} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <select
+                value={newDish.categoryId}
+                onChange={(e) => setNewDish({ ...newDish, categoryId: e.target.value })}
+                className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm"
+              >
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                placeholder="Dish name"
+                value={newDish.name}
+                onChange={(e) => setNewDish({ ...newDish, name: e.target.value })}
+                className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm"
+                required
+              />
+              <input
+                type="number"
+                placeholder="Price (₹)"
+                value={newDish.price}
+                onChange={(e) => setNewDish({ ...newDish, price: e.target.value })}
+                className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm font-mono"
+                required
+              />
+              <label className="flex items-center gap-2 text-sm px-2">
+                <input
+                  type="checkbox"
+                  checked={newDish.isVeg}
+                  onChange={(e) => setNewDish({ ...newDish, isVeg: e.target.checked })}
+                />
+                Vegetarian Dish
+              </label>
+              <input
+                type="text"
+                placeholder="Short description (optional)"
+                value={newDish.description}
+                onChange={(e) => setNewDish({ ...newDish, description: e.target.value })}
+                className="sm:col-span-2 rounded-xl border border-light-outline-variant px-3 py-2 text-sm"
+              />
+              <button
+                type="submit"
+                className="sm:col-span-2 py-2.5 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold"
+              >
+                + Add Menu Item
+              </button>
+            </form>
+
+            <div className="max-h-56 overflow-y-auto divide-y divide-light-outline-variant text-sm">
+              {menuItems.map((m) => (
+                <div key={m.id} className="py-2 flex justify-between">
+                  <span>
+                    {m.name} {m.isVeg ? '🟢' : '🔺'}
+                  </span>
+                  <span className="font-mono">₹{Number(m.price).toFixed(2)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Advance Meal Packages */}
+          <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-4">
+            <h2 className="font-headline text-lg font-semibold">
+              Advance Meal Packages (Per Guest / Day)
+            </h2>
+            <div className="space-y-2.5">
+              {meals.map((meal) => (
+                <div
+                  key={meal.id}
+                  className="rounded-xl bg-light-surface-container-low border border-light-outline-variant p-3 flex items-center justify-between gap-3"
+                >
+                  <div>
+                    <div className="font-semibold text-sm">{meal.name}</div>
+                    <div className="font-mono text-xs text-light-on-surface-variant">
+                      {meal.servingWindow}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      defaultValue={Number(meal.pricePerPersonDay)}
+                      onBlur={(e) => {
+                        const val = Number(e.target.value);
+                        if (val > 0 && val !== Number(meal.pricePerPersonDay)) {
+                          updateMealPrice(meal, val);
+                        }
+                      }}
+                      className="w-24 rounded-xl border border-light-outline-variant px-2.5 py-1 text-sm font-mono"
+                    />
+                    <span className="text-xs text-light-on-surface-variant">₹/day</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      </div>
+    </DashboardShell>
+  );
+}

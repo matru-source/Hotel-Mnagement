@@ -1,0 +1,423 @@
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import { DashboardShell } from '@/components/dashboard-shell';
+import { useAuth } from '@/contexts/auth-context';
+import { apiFetch } from '@/lib/api-client';
+
+interface InventoryDto {
+  id: string;
+  name: string;
+  sku: string;
+  category: 'KITCHEN' | 'ROOMS';
+  unit: string;
+  currentStock: string | number;
+  minStockThreshold: string | number;
+  unitCost: string | number;
+  isLowStock: boolean;
+}
+
+interface SupplierDto {
+  id: string;
+  name: string;
+}
+
+interface PoDto {
+  id: string;
+  poNumber: string;
+  category: string;
+  status: string;
+  totalAmount: string | number;
+  supplier?: { name: string };
+}
+
+export default function ProcurementPage() {
+  const { selectedPropertyId } = useAuth();
+  const [category, setCategory] = useState<'ALL' | 'KITCHEN' | 'ROOMS'>('ALL');
+  const [inventory, setInventory] = useState<InventoryDto[]>([]);
+  const [suppliers, setSuppliers] = useState<SupplierDto[]>([]);
+  const [pos, setPos] = useState<PoDto[]>([]);
+  const [selectedSupplierId, setSelectedSupplierId] = useState('');
+  const [selectedItemId, setSelectedItemId] = useState('');
+  const [poQty, setPoQty] = useState(10);
+  const [newSupplierName, setNewSupplierName] = useState('');
+  const [newSupplierPhone, setNewSupplierPhone] = useState('');
+  const [newItem, setNewItem] = useState({
+    name: '',
+    sku: '',
+    category: 'KITCHEN' as 'KITCHEN' | 'ROOMS',
+    unit: 'kg',
+    minStockThreshold: '10',
+    unitCost: '100',
+  });
+  const [toast, setToast] = useState<string | null>(null);
+
+  const loadData = useCallback(async () => {
+    if (!selectedPropertyId) return;
+    try {
+      const [invRes, supRes, poRes] = await Promise.all([
+        apiFetch<InventoryDto[]>(
+          `/properties/${selectedPropertyId}/procurement/inventory?category=${category}`,
+        ),
+        apiFetch<SupplierDto[]>(`/properties/${selectedPropertyId}/procurement/suppliers`),
+        apiFetch<PoDto[]>(
+          `/properties/${selectedPropertyId}/procurement/purchase-orders?category=${category}`,
+        ),
+      ]);
+      setInventory(invRes);
+      setSuppliers(supRes);
+      setPos(poRes);
+      if (supRes.length && !selectedSupplierId) setSelectedSupplierId(supRes[0].id);
+      if (invRes.length && !selectedItemId) setSelectedItemId(invRes[0].id);
+    } catch {
+      // ignore
+    }
+  }, [selectedPropertyId, category, selectedSupplierId, selectedItemId]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  async function createPo(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedPropertyId || !selectedSupplierId || !selectedItemId) return;
+    const item = inventory.find((i) => i.id === selectedItemId);
+    if (!item) return;
+
+    await apiFetch(`/properties/${selectedPropertyId}/procurement/purchase-orders`, {
+      method: 'POST',
+      body: JSON.stringify({
+        supplierId: selectedSupplierId,
+        category: item.category,
+        items: [
+          {
+            inventoryItemId: item.id,
+            quantityOrdered: poQty,
+            unitCost: Number(item.unitCost),
+          },
+        ],
+      }),
+    });
+    setToast('Purchase Order created and sent for Super Admin approval!');
+    loadData();
+  }
+
+  async function receiveGoods(poId: string) {
+    if (!selectedPropertyId) return;
+    try {
+      await apiFetch(
+        `/properties/${selectedPropertyId}/procurement/purchase-orders/${poId}/receive`,
+        { method: 'POST' },
+      );
+      setToast('Goods received & stock levels updated!');
+      loadData();
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : 'Unable to receive goods');
+    }
+  }
+
+  async function addSupplier(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedPropertyId || !newSupplierName.trim()) return;
+    await apiFetch(`/properties/${selectedPropertyId}/procurement/suppliers`, {
+      method: 'POST',
+      body: JSON.stringify({
+        name: newSupplierName.trim(),
+        phone: newSupplierPhone.trim() || undefined,
+      }),
+    });
+    setNewSupplierName('');
+    setNewSupplierPhone('');
+    setToast('Supplier added!');
+    loadData();
+  }
+
+  async function addInventoryItem(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedPropertyId || !newItem.name.trim() || !newItem.sku.trim()) return;
+    await apiFetch(`/properties/${selectedPropertyId}/procurement/inventory`, {
+      method: 'POST',
+      body: JSON.stringify({
+        name: newItem.name.trim(),
+        sku: newItem.sku.trim(),
+        category: newItem.category,
+        unit: newItem.unit.trim() || 'unit',
+        currentStock: 0,
+        minStockThreshold: Number(newItem.minStockThreshold) || 5,
+        unitCost: Number(newItem.unitCost) || 0,
+      }),
+    });
+    setNewItem({
+      name: '',
+      sku: '',
+      category: 'KITCHEN',
+      unit: 'kg',
+      minStockThreshold: '10',
+      unitCost: '100',
+    });
+    setToast('Inventory item added!');
+    loadData();
+  }
+
+  const lowStockItems = inventory.filter((i) => i.isLowStock);
+
+  return (
+    <DashboardShell>
+      <div className="space-y-6">
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="font-headline text-2xl font-semibold">
+              Procurement &amp; Inventory (Kitchen + Rooms)
+            </h1>
+            <p className="text-sm text-light-on-surface-variant">
+              Manage Kitchen &amp; Room supplies, low-stock highlights, and POs (Super Admin
+              approval required).
+            </p>
+          </div>
+          <div className="flex gap-2">
+            {(['ALL', 'KITCHEN', 'ROOMS'] as const).map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCategory(cat)}
+                className={`px-4 py-1.5 rounded-full text-xs font-semibold ${
+                  category === cat
+                    ? 'bg-light-primary text-light-on-primary'
+                    : 'bg-light-surface border border-light-outline-variant'
+                }`}
+              >
+                {cat === 'ALL'
+                  ? 'All Items'
+                  : cat === 'KITCHEN'
+                    ? 'Kitchen & Restaurant'
+                    : 'Hotel Rooms'}
+              </button>
+            ))}
+          </div>
+        </header>
+
+        {toast && (
+          <div className="rounded-xl bg-light-secondary/35 border border-light-secondary px-4 py-3 text-sm text-light-on-secondary">
+            {toast}
+          </div>
+        )}
+
+        {/* Low Stock Highlights */}
+        {lowStockItems.length > 0 && (
+          <section className="rounded-2xl bg-amber/15 border border-amber p-4 space-y-3">
+            <h2 className="font-headline text-base font-semibold text-dark-on-secondary">
+              Low-Stock Highlights ({lowStockItems.length} items below threshold)
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {lowStockItems.map((item) => (
+                <div
+                  key={item.id}
+                  className="rounded-xl bg-light-surface border border-light-outline-variant p-3 flex justify-between items-center"
+                >
+                  <div>
+                    <div className="font-semibold text-sm">{item.name}</div>
+                    <div className="text-xs font-mono text-error">
+                      {Number(item.currentStock)} / min {Number(item.minStockThreshold)}{' '}
+                      {item.unit}
+                    </div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-error/10 text-error text-xs font-semibold">
+                    LOW STOCK
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Quick Create PO */}
+        <form
+          onSubmit={createPo}
+          className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 grid grid-cols-1 md:grid-cols-4 gap-3 items-end"
+        >
+          <label className="flex flex-col gap-1 text-xs font-semibold">
+            Supplier
+            <select
+              value={selectedSupplierId}
+              onChange={(e) => setSelectedSupplierId(e.target.value)}
+              className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm"
+            >
+              {suppliers.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-semibold">
+            Item (Kitchen / Room)
+            <select
+              value={selectedItemId}
+              onChange={(e) => setSelectedItemId(e.target.value)}
+              className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm"
+            >
+              {inventory.map((i) => (
+                <option key={i.id} value={i.id}>
+                  [{i.category}] {i.name} (₹{Number(i.unitCost)}/{i.unit})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-semibold">
+            Order Quantity
+            <input
+              type="number"
+              min={1}
+              value={poQty}
+              onChange={(e) => setPoQty(Number(e.target.value))}
+              className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm font-mono"
+            />
+          </label>
+          <button
+            type="submit"
+            className="py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold"
+          >
+            + Create PO (Needs Admin Approval)
+          </button>
+        </form>
+
+        {/* Purchase Orders Table */}
+        <section className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-3">
+          <h2 className="font-headline text-lg font-semibold">Purchase Orders</h2>
+          <div className="divide-y divide-light-outline-variant">
+            {pos.map((po) => (
+              <div
+                key={po.id}
+                className="py-3 flex flex-wrap items-center justify-between gap-3 text-sm"
+              >
+                <div>
+                  <span className="font-mono font-semibold mr-2">{po.poNumber}</span>
+                  <span className="px-2 py-0.5 rounded-full bg-light-surface-container text-xs mr-2">
+                    {po.category}
+                  </span>
+                  <span>{po.supplier?.name}</span> ·{' '}
+                  <span className="font-mono">₹{Number(po.totalAmount).toFixed(2)}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                      po.status === 'APPROVED' || po.status === 'RECEIVED'
+                        ? 'bg-success text-white'
+                        : 'bg-amber text-dark-on-secondary'
+                    }`}
+                  >
+                    {po.status}
+                  </span>
+                  {po.status === 'APPROVED' && (
+                    <button
+                      type="button"
+                      onClick={() => receiveGoods(po.id)}
+                      className="px-3 py-1 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold"
+                    >
+                      Record Goods Received
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Add Supplier & Add Inventory Item */}
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <form
+            onSubmit={addSupplier}
+            className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-3"
+          >
+            <h2 className="font-headline text-lg font-semibold">Add Supplier</h2>
+            <input
+              type="text"
+              placeholder="Supplier name"
+              value={newSupplierName}
+              onChange={(e) => setNewSupplierName(e.target.value)}
+              className="w-full rounded-xl border border-light-outline-variant px-3 py-2 text-sm"
+              required
+            />
+            <input
+              type="text"
+              placeholder="Phone (optional)"
+              value={newSupplierPhone}
+              onChange={(e) => setNewSupplierPhone(e.target.value)}
+              className="w-full rounded-xl border border-light-outline-variant px-3 py-2 text-sm"
+            />
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold"
+            >
+              + Add Supplier
+            </button>
+          </form>
+
+          <form
+            onSubmit={addInventoryItem}
+            className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-3"
+          >
+            <h2 className="font-headline text-lg font-semibold">
+              Add Inventory Item (Kitchen or Rooms)
+            </h2>
+            <div className="grid grid-cols-2 gap-2.5">
+              <input
+                type="text"
+                placeholder="Item name"
+                value={newItem.name}
+                onChange={(e) => setNewItem({ ...newItem, name: e.target.value })}
+                className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm"
+                required
+              />
+              <input
+                type="text"
+                placeholder="SKU (e.g. KIT-02)"
+                value={newItem.sku}
+                onChange={(e) => setNewItem({ ...newItem, sku: e.target.value })}
+                className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm font-mono"
+                required
+              />
+              <select
+                value={newItem.category}
+                onChange={(e) =>
+                  setNewItem({ ...newItem, category: e.target.value as 'KITCHEN' | 'ROOMS' })
+                }
+                className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm"
+              >
+                <option value="KITCHEN">Kitchen &amp; Restaurant</option>
+                <option value="ROOMS">Hotel Rooms</option>
+              </select>
+              <input
+                type="text"
+                placeholder="Unit (kg, L, pcs)"
+                value={newItem.unit}
+                onChange={(e) => setNewItem({ ...newItem, unit: e.target.value })}
+                className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm"
+              />
+              <input
+                type="number"
+                placeholder="Min Stock Alert"
+                value={newItem.minStockThreshold}
+                onChange={(e) => setNewItem({ ...newItem, minStockThreshold: e.target.value })}
+                className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm font-mono"
+              />
+              <input
+                type="number"
+                placeholder="Unit Cost (₹)"
+                value={newItem.unitCost}
+                onChange={(e) => setNewItem({ ...newItem, unitCost: e.target.value })}
+                className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm font-mono"
+              />
+            </div>
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold"
+            >
+              + Add Inventory Item
+            </button>
+          </form>
+        </section>
+      </div>
+    </DashboardShell>
+  );
+}

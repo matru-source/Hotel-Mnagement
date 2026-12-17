@@ -1,0 +1,696 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  BookingStatus,
+  FolioChargeSource,
+  FoodOrderPaymentMode,
+  FoodOrderPaymentStatus,
+  FoodOrderSource,
+  FoodOrderStatus,
+  Prisma,
+} from '@prisma/client';
+import { JwtUserPayload } from '@hrms/shared';
+import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { AuditService } from '../audit/audit.service';
+
+@Injectable()
+export class RestaurantService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly realtime: RealtimeGateway,
+    private readonly audit: AuditService,
+  ) {}
+
+  private async resolveDefaultProperty(propertyId?: string) {
+    if (propertyId) {
+      const p = await this.prisma.property.findUnique({ where: { id: propertyId } });
+      if (p) return p;
+    }
+    const first = await this.prisma.property.findFirst({
+      where: { isActive: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    if (!first) throw new NotFoundException('No active property found');
+    return first;
+  }
+
+  async getPublicMenuAndMeals(propertyId?: string) {
+    const property = await this.resolveDefaultProperty(propertyId);
+    const [categories, items, meals, settings] = await Promise.all([
+      this.prisma.menuCategory.findMany({
+        where: { propertyId: property.id, isActive: true },
+        orderBy: { sortOrder: 'asc' },
+      }),
+      this.prisma.menuItem.findMany({
+        where: { propertyId: property.id, isAvailable: true },
+        include: { category: { select: { name: true } } },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.mealPackage.findMany({
+        where: { propertyId: property.id, isActive: true },
+        orderBy: { pricePerPersonDay: 'asc' },
+      }),
+      this.prisma.propertySettings.findUnique({
+        where: { propertyId: property.id },
+      }),
+    ]);
+
+    return { property, categories, items, meals, settings };
+  }
+
+  async validateRoomQr(roomNumber: string, stayId?: string, propertyId?: string) {
+    const property = await this.resolveDefaultProperty(propertyId);
+    const room = await this.prisma.room.findUnique({
+      where: { propertyId_roomNumber: { propertyId: property.id, roomNumber } },
+      include: { roomType: true },
+    });
+    if (!room) {
+      throw new NotFoundException(`Room ${roomNumber} not found`);
+    }
+
+    const activeBooking = await this.prisma.booking.findFirst({
+      where: {
+        propertyId: property.id,
+        roomId: room.id,
+        status: BookingStatus.CHECKED_IN,
+        stayIdExpiredAt: null,
+      },
+      include: { guest: true },
+      orderBy: { checkedInAt: 'desc' },
+    });
+
+    if (!activeBooking) {
+      const lastCheckedOut = await this.prisma.booking.findFirst({
+        where: {
+          propertyId: property.id,
+          roomId: room.id,
+          ...(stayId ? { uniqueStayId: stayId } : {}),
+        },
+        orderBy: { updatedAt: 'desc' },
+      });
+
+      return {
+        expired: true,
+        reason: 'ID Expired',
+        message: `Your stay has ended and Unique Stay ID ${stayId || lastCheckedOut?.uniqueStayId || ''} is no longer active. Please contact Reception for assistance.`,
+        roomNumber: room.roomNumber,
+      };
+    }
+
+    if (stayId && activeBooking.uniqueStayId && activeBooking.uniqueStayId !== stayId) {
+      return {
+        expired: true,
+        reason: 'ID Expired',
+        message: `Unique Stay ID ${stayId} is expired or invalid for Room ${room.roomNumber}.`,
+        roomNumber: room.roomNumber,
+      };
+    }
+
+    const menuData = await this.getPublicMenuAndMeals(property.id);
+
+    return {
+      expired: false,
+      room: {
+        id: room.id,
+        roomNumber: room.roomNumber,
+        category: room.roomType.name,
+      },
+      booking: {
+        id: activeBooking.id,
+        uniqueStayId: activeBooking.uniqueStayId || `STY-${activeBooking.bookingNumber.slice(-4)}`,
+        guestName: `${activeBooking.guest.firstName} ${activeBooking.guest.lastName}`,
+      },
+      ...menuData,
+    };
+  }
+
+  async createRoomQrOrder(
+    roomNumber: string,
+    dto: {
+      uniqueStayId: string;
+      items: Array<{ menuItemId: string; quantity: number; notes?: string }>;
+      guestNotes?: string;
+      paymentMode?: 'ROOM_FOLIO' | 'ONLINE';
+      propertyId?: string;
+    },
+  ) {
+    if (!dto.items?.length) {
+      throw new BadRequestException('Order must include at least one item');
+    }
+
+    const validation = await this.validateRoomQr(roomNumber, dto.uniqueStayId, dto.propertyId);
+    if (validation.expired || !('booking' in validation) || !validation.booking) {
+      throw new ConflictException('ID Expired: Your stay has ended. Please contact Reception.');
+    }
+
+    const property = validation.property;
+    const settings = validation.settings;
+    const foodGstPct = Number(settings?.foodGstPercent ?? 5);
+    const servicePct = Number(settings?.serviceChargePercent ?? 0);
+
+    const menuItems = await this.prisma.menuItem.findMany({
+      where: {
+        propertyId: property.id,
+        id: { in: dto.items.map((i) => i.menuItemId) },
+        isAvailable: true,
+      },
+    });
+    const menuMap = new Map(menuItems.map((m) => [m.id, m]));
+
+    let subtotal = new Prisma.Decimal(0);
+    const orderItemsData = dto.items.map((reqItem) => {
+      const m = menuMap.get(reqItem.menuItemId);
+      if (!m) throw new NotFoundException(`Menu item ${reqItem.menuItemId} unavailable`);
+      const qty = Math.max(1, reqItem.quantity);
+      const lineTotal = m.price.mul(qty);
+      subtotal = subtotal.add(lineTotal);
+      return {
+        organizationId: property.organizationId,
+        propertyId: property.id,
+        menuItemId: m.id,
+        itemName: m.name,
+        quantity: qty,
+        unitPrice: m.price,
+        totalPrice: lineTotal,
+        notes: reqItem.notes,
+      };
+    });
+
+    const taxAmount = subtotal.mul(foodGstPct).div(100).toDecimalPlaces(2);
+    const serviceChargeAmount = subtotal.mul(servicePct).div(100).toDecimalPlaces(2);
+    const totalAmount = subtotal.add(taxAmount).add(serviceChargeAmount).toDecimalPlaces(2);
+    const paymentMode =
+      dto.paymentMode === 'ONLINE' ? FoodOrderPaymentMode.ONLINE : FoodOrderPaymentMode.ROOM_FOLIO;
+
+    const order = await this.prisma.foodOrder.create({
+      data: {
+        organizationId: property.organizationId,
+        propertyId: property.id,
+        orderNumber: `ORD-${Date.now().toString().slice(-6)}`,
+        source: FoodOrderSource.ROOM_QR,
+        status: FoodOrderStatus.PENDING_RECEPTION,
+        roomId: validation.room.id,
+        bookingId: validation.booking.id,
+        uniqueStayIdUsed: validation.booking.uniqueStayId,
+        guestNotes: dto.guestNotes,
+        subtotal,
+        taxAmount,
+        serviceChargeAmount,
+        totalAmount,
+        paymentMode,
+        paymentStatus:
+          paymentMode === FoodOrderPaymentMode.ONLINE
+            ? FoodOrderPaymentStatus.PAID
+            : FoodOrderPaymentStatus.UNPAID,
+        items: { create: orderItemsData },
+      },
+      include: { items: true, room: true },
+    });
+
+    this.realtime.emitToProperty(property.id, 'food_order:room_qr_pending', {
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      roomNumber: validation.room.roomNumber,
+    });
+
+    return order;
+  }
+
+  async validateTableQr(tableNumber: string, propertyId?: string) {
+    const property = await this.resolveDefaultProperty(propertyId);
+    const table = await this.prisma.restaurantTable.findUnique({
+      where: { propertyId_tableNumber: { propertyId: property.id, tableNumber } },
+    });
+    if (!table || !table.isActive) {
+      throw new NotFoundException(`Table ${tableNumber} not found`);
+    }
+    const menuData = await this.getPublicMenuAndMeals(property.id);
+    return { table, ...menuData };
+  }
+
+  async createTableQrOrder(
+    tableNumber: string,
+    dto: {
+      items: Array<{ menuItemId: string; quantity: number; notes?: string }>;
+      guestNotes?: string;
+      propertyId?: string;
+    },
+  ) {
+    if (!dto.items?.length) {
+      throw new BadRequestException('Order must include at least one item');
+    }
+
+    const { table, property, settings } = await this.validateTableQr(tableNumber, dto.propertyId);
+    const foodGstPct = Number(settings?.foodGstPercent ?? 5);
+    const servicePct = Number(settings?.serviceChargePercent ?? 0);
+
+    const menuItems = await this.prisma.menuItem.findMany({
+      where: {
+        propertyId: property.id,
+        id: { in: dto.items.map((i) => i.menuItemId) },
+        isAvailable: true,
+      },
+    });
+    const menuMap = new Map(menuItems.map((m) => [m.id, m]));
+
+    let subtotal = new Prisma.Decimal(0);
+    const orderItemsData = dto.items.map((reqItem) => {
+      const m = menuMap.get(reqItem.menuItemId);
+      if (!m) throw new NotFoundException(`Menu item ${reqItem.menuItemId} unavailable`);
+      const qty = Math.max(1, reqItem.quantity);
+      const lineTotal = m.price.mul(qty);
+      subtotal = subtotal.add(lineTotal);
+      return {
+        organizationId: property.organizationId,
+        propertyId: property.id,
+        menuItemId: m.id,
+        itemName: m.name,
+        quantity: qty,
+        unitPrice: m.price,
+        totalPrice: lineTotal,
+        notes: reqItem.notes,
+      };
+    });
+
+    const taxAmount = subtotal.mul(foodGstPct).div(100).toDecimalPlaces(2);
+    const serviceChargeAmount = subtotal.mul(servicePct).div(100).toDecimalPlaces(2);
+    const totalAmount = subtotal.add(taxAmount).add(serviceChargeAmount).toDecimalPlaces(2);
+
+    const order = await this.prisma.foodOrder.create({
+      data: {
+        organizationId: property.organizationId,
+        propertyId: property.id,
+        orderNumber: `ORD-${Date.now().toString().slice(-6)}`,
+        source: FoodOrderSource.TABLE_QR,
+        status: FoodOrderStatus.PENDING_WAITER,
+        tableId: table.id,
+        guestNotes: dto.guestNotes,
+        subtotal,
+        taxAmount,
+        serviceChargeAmount,
+        totalAmount,
+        paymentMode: FoodOrderPaymentMode.CASH,
+        paymentStatus: FoodOrderPaymentStatus.UNPAID,
+        items: { create: orderItemsData },
+      },
+      include: { items: true, table: true },
+    });
+
+    this.realtime.emitToProperty(property.id, 'food_order:table_qr_pending', {
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      tableNumber: table.tableNumber,
+    });
+
+    return order;
+  }
+
+  async listOrders(
+    propertyId: string,
+    filters?: { status?: string; source?: string; roomId?: string },
+  ) {
+    return this.prisma.foodOrder.findMany({
+      where: {
+        propertyId,
+        ...(filters?.status ? { status: filters.status as FoodOrderStatus } : {}),
+        ...(filters?.source ? { source: filters.source as FoodOrderSource } : {}),
+        ...(filters?.roomId ? { roomId: filters.roomId } : {}),
+      },
+      include: {
+        items: true,
+        room: { select: { id: true, roomNumber: true } },
+        table: { select: { id: true, tableNumber: true } },
+        cancellationRequests: { orderBy: { createdAt: 'desc' }, take: 1 },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+  }
+
+  async receptionConfirmOrder(
+    propertyId: string,
+    orderId: string,
+    approve: boolean,
+    user: JwtUserPayload,
+  ) {
+    const order = await this.prisma.foodOrder.findFirst({
+      where: { id: orderId, propertyId },
+      include: { room: true },
+    });
+    if (!order) throw new NotFoundException('Order not found');
+    if (order.status !== FoodOrderStatus.PENDING_RECEPTION) {
+      throw new ConflictException('Order is not awaiting Reception confirmation');
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const nextStatus = approve ? FoodOrderStatus.SENT_TO_KITCHEN : FoodOrderStatus.REJECTED;
+      const saved = await tx.foodOrder.update({
+        where: { id: order.id },
+        data: {
+          status: nextStatus,
+          approvedByUserId: user.sub,
+          ...(approve && order.paymentMode === FoodOrderPaymentMode.ROOM_FOLIO
+            ? { paymentStatus: FoodOrderPaymentStatus.ADDED_TO_FOLIO }
+            : {}),
+        },
+        include: { items: true, room: true },
+      });
+
+      if (approve && order.paymentMode === FoodOrderPaymentMode.ROOM_FOLIO && order.bookingId) {
+        const folio = await tx.roomFolio.findUnique({ where: { bookingId: order.bookingId } });
+        if (folio) {
+          await tx.folioLineItem.create({
+            data: {
+              organizationId: order.organizationId,
+              propertyId: order.propertyId,
+              folioId: folio.id,
+              sourceType: FolioChargeSource.ROOM_QR_FOOD,
+              sourceReferenceId: order.orderNumber,
+              description: `Room QR Order ${order.orderNumber} (Room ${order.room?.roomNumber ?? ''})`,
+              quantity: 1,
+              unitAmount: order.totalAmount,
+              totalAmount: order.totalAmount,
+              postedByUserId: user.sub,
+            },
+          });
+          await tx.roomFolio.update({
+            where: { id: folio.id },
+            data: { balanceSnapshot: { increment: order.totalAmount } },
+          });
+        }
+      }
+
+      return saved;
+    });
+
+    await this.audit.log({
+      organizationId: user.organizationId,
+      propertyId,
+      actorUserId: user.sub,
+      action: approve ? 'ROOM_QR_ORDER_CONFIRMED' : 'ROOM_QR_ORDER_REJECTED',
+      entityType: 'FoodOrder',
+      entityId: order.id,
+    });
+
+    this.realtime.emitToProperty(propertyId, 'food_order:updated', { orderId: order.id });
+    return updated;
+  }
+
+  async waiterConfirmOrder(
+    propertyId: string,
+    orderId: string,
+    user: JwtUserPayload,
+    updatedItems?: Array<{ menuItemId: string; quantity: number }>,
+  ) {
+    const order = await this.prisma.foodOrder.findFirst({
+      where: { id: orderId, propertyId },
+      include: { items: true, table: true },
+    });
+    if (!order) throw new NotFoundException('Order not found');
+    if (order.status !== FoodOrderStatus.PENDING_WAITER) {
+      throw new ConflictException('Order is not awaiting Waiter confirmation');
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (updatedItems && updatedItems.length > 0) {
+        const settings = await tx.propertySettings.findUnique({ where: { propertyId } });
+        const foodGstPct = Number(settings?.foodGstPercent ?? 5);
+        const servicePct = Number(settings?.serviceChargePercent ?? 0);
+
+        const menuItems = await tx.menuItem.findMany({
+          where: { propertyId, id: { in: updatedItems.map((i) => i.menuItemId) } },
+        });
+        const menuMap = new Map(menuItems.map((m) => [m.id, m]));
+        let subtotal = new Prisma.Decimal(0);
+        const newItems = updatedItems.map((i) => {
+          const m = menuMap.get(i.menuItemId);
+          if (!m) throw new NotFoundException('Menu item not found');
+          const qty = Math.max(1, i.quantity);
+          const total = m.price.mul(qty);
+          subtotal = subtotal.add(total);
+          return {
+            organizationId: order.organizationId,
+            propertyId,
+            menuItemId: m.id,
+            itemName: m.name,
+            quantity: qty,
+            unitPrice: m.price,
+            totalPrice: total,
+          };
+        });
+        const taxAmount = subtotal.mul(foodGstPct).div(100).toDecimalPlaces(2);
+        const serviceChargeAmount = subtotal.mul(servicePct).div(100).toDecimalPlaces(2);
+        const totalAmount = subtotal.add(taxAmount).add(serviceChargeAmount).toDecimalPlaces(2);
+
+        await tx.foodOrderItem.deleteMany({ where: { foodOrderId: order.id } });
+        return tx.foodOrder.update({
+          where: { id: order.id },
+          data: {
+            status: FoodOrderStatus.SENT_TO_KITCHEN,
+            approvedByUserId: user.sub,
+            subtotal,
+            taxAmount,
+            serviceChargeAmount,
+            totalAmount,
+            items: { create: newItems },
+          },
+          include: { items: true, table: true },
+        });
+      }
+
+      return tx.foodOrder.update({
+        where: { id: order.id },
+        data: {
+          status: FoodOrderStatus.SENT_TO_KITCHEN,
+          approvedByUserId: user.sub,
+        },
+        include: { items: true, table: true },
+      });
+    });
+
+    this.realtime.emitToProperty(propertyId, 'food_order:updated', { orderId: order.id });
+    return updated;
+  }
+
+  async createWaiterDirectOrder(
+    propertyId: string,
+    dto: {
+      tableId: string;
+      items: Array<{ menuItemId: string; quantity: number; notes?: string }>;
+      guestNotes?: string;
+    },
+    user: JwtUserPayload,
+  ) {
+    if (!dto.items?.length) throw new BadRequestException('Order items required');
+    const table = await this.prisma.restaurantTable.findFirst({
+      where: { id: dto.tableId, propertyId },
+    });
+    if (!table) throw new NotFoundException('Table not found');
+
+    const settings = await this.prisma.propertySettings.findUnique({ where: { propertyId } });
+    const foodGstPct = Number(settings?.foodGstPercent ?? 5);
+    const servicePct = Number(settings?.serviceChargePercent ?? 0);
+
+    const menuItems = await this.prisma.menuItem.findMany({
+      where: { propertyId, id: { in: dto.items.map((i) => i.menuItemId) }, isAvailable: true },
+    });
+    const menuMap = new Map(menuItems.map((m) => [m.id, m]));
+
+    let subtotal = new Prisma.Decimal(0);
+    const orderItemsData = dto.items.map((reqItem) => {
+      const m = menuMap.get(reqItem.menuItemId);
+      if (!m) throw new NotFoundException(`Menu item ${reqItem.menuItemId} unavailable`);
+      const qty = Math.max(1, reqItem.quantity);
+      const lineTotal = m.price.mul(qty);
+      subtotal = subtotal.add(lineTotal);
+      return {
+        organizationId: user.organizationId,
+        propertyId,
+        menuItemId: m.id,
+        itemName: m.name,
+        quantity: qty,
+        unitPrice: m.price,
+        totalPrice: lineTotal,
+        notes: reqItem.notes,
+      };
+    });
+
+    const taxAmount = subtotal.mul(foodGstPct).div(100).toDecimalPlaces(2);
+    const serviceChargeAmount = subtotal.mul(servicePct).div(100).toDecimalPlaces(2);
+    const totalAmount = subtotal.add(taxAmount).add(serviceChargeAmount).toDecimalPlaces(2);
+
+    const order = await this.prisma.foodOrder.create({
+      data: {
+        organizationId: user.organizationId,
+        propertyId,
+        orderNumber: `ORD-${Date.now().toString().slice(-6)}`,
+        source: FoodOrderSource.WAITER_DIRECT,
+        status: FoodOrderStatus.SENT_TO_KITCHEN,
+        tableId: table.id,
+        guestNotes: dto.guestNotes,
+        subtotal,
+        taxAmount,
+        serviceChargeAmount,
+        totalAmount,
+        paymentMode: FoodOrderPaymentMode.CASH,
+        paymentStatus: FoodOrderPaymentStatus.UNPAID,
+        createdByUserId: user.sub,
+        approvedByUserId: user.sub,
+        items: { create: orderItemsData },
+      },
+      include: { items: true, table: true },
+    });
+
+    this.realtime.emitToProperty(propertyId, 'food_order:updated', { orderId: order.id });
+    return order;
+  }
+
+  async updateKitchenStatus(
+    propertyId: string,
+    orderId: string,
+    nextStatus: 'ACCEPTED' | 'PREPARING' | 'READY' | 'DELIVERED',
+  ) {
+    const order = await this.prisma.foodOrder.findFirst({ where: { id: orderId, propertyId } });
+    if (!order) throw new NotFoundException('Order not found');
+    const now = new Date();
+    const updated = await this.prisma.foodOrder.update({
+      where: { id: order.id },
+      data: {
+        status: nextStatus as FoodOrderStatus,
+        ...(nextStatus === 'ACCEPTED' ? { acceptedAt: now } : {}),
+        ...(nextStatus === 'PREPARING' ? { preparedAt: now } : {}),
+        ...(nextStatus === 'READY' ? { readyAt: now } : {}),
+        ...(nextStatus === 'DELIVERED' ? { deliveredAt: now } : {}),
+      },
+      include: { items: true, room: true, table: true },
+    });
+    this.realtime.emitToProperty(propertyId, 'food_order:updated', { orderId: order.id });
+    return updated;
+  }
+
+  async recordKitchenCounterPayment(
+    propertyId: string,
+    orderId: string,
+    dto: { paymentMode: 'CASH' | 'ONLINE' | 'CARD' | 'UPI'; paymentReference?: string },
+    user: JwtUserPayload,
+  ) {
+    const order = await this.prisma.foodOrder.findFirst({
+      where: { id: orderId, propertyId },
+      include: { items: true, table: true },
+    });
+    if (!order) throw new NotFoundException('Order not found');
+
+    const updated = await this.prisma.foodOrder.update({
+      where: { id: order.id },
+      data: {
+        paymentMode: dto.paymentMode as FoodOrderPaymentMode,
+        paymentStatus: FoodOrderPaymentStatus.PAID,
+        paymentReference: dto.paymentReference,
+      },
+      include: { items: true, table: true },
+    });
+
+    await this.audit.log({
+      organizationId: user.organizationId,
+      propertyId,
+      actorUserId: user.sub,
+      action: 'KITCHEN_COUNTER_BILL_SETTLED',
+      entityType: 'FoodOrder',
+      entityId: order.id,
+      metadata: { paymentMode: dto.paymentMode, amount: order.totalAmount.toString() },
+    });
+
+    return updated;
+  }
+
+  async requestFoodCancellation(
+    propertyId: string,
+    orderId: string,
+    reason: string,
+    user: JwtUserPayload,
+  ) {
+    if (!reason || reason.trim().length < 3) {
+      throw new BadRequestException('A cancellation reason is required');
+    }
+    const order = await this.prisma.foodOrder.findFirst({ where: { id: orderId, propertyId } });
+    if (!order) throw new NotFoundException('Order not found');
+
+    return this.prisma.foodCancellationRequest.create({
+      data: {
+        organizationId: user.organizationId,
+        propertyId,
+        foodOrderId: order.id,
+        reason: reason.trim(),
+        requestedByUserId: user.sub,
+      },
+    });
+  }
+
+  async listTables(propertyId: string) {
+    return this.prisma.restaurantTable.findMany({
+      where: { propertyId, isActive: true },
+      orderBy: { tableNumber: 'asc' },
+    });
+  }
+
+  async upsertMenuItem(
+    propertyId: string,
+    user: JwtUserPayload,
+    dto: {
+      id?: string;
+      categoryId: string;
+      name: string;
+      description?: string;
+      price: number;
+      isVeg?: boolean;
+      isAvailable?: boolean;
+    },
+  ) {
+    if (dto.id) {
+      return this.prisma.menuItem.update({
+        where: { id: dto.id },
+        data: {
+          name: dto.name,
+          description: dto.description,
+          price: new Prisma.Decimal(dto.price),
+          isVeg: dto.isVeg ?? true,
+          isAvailable: dto.isAvailable ?? true,
+        },
+      });
+    }
+    return this.prisma.menuItem.create({
+      data: {
+        organizationId: user.organizationId,
+        propertyId,
+        categoryId: dto.categoryId,
+        name: dto.name,
+        description: dto.description,
+        price: new Prisma.Decimal(dto.price),
+        isVeg: dto.isVeg ?? true,
+        isAvailable: dto.isAvailable ?? true,
+      },
+    });
+  }
+
+  async updateMealPackage(
+    propertyId: string,
+    mealId: string,
+    dto: { pricePerPersonDay?: number; isActive?: boolean; servingWindow?: string },
+  ) {
+    return this.prisma.mealPackage.update({
+      where: { id: mealId },
+      data: {
+        ...(dto.pricePerPersonDay !== undefined
+          ? { pricePerPersonDay: new Prisma.Decimal(dto.pricePerPersonDay) }
+          : {}),
+        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+        ...(dto.servingWindow !== undefined ? { servingWindow: dto.servingWindow } : {}),
+      },
+    });
+  }
+}
