@@ -50,10 +50,14 @@ export default function ProcurementPage() {
     minStockThreshold: '10',
     unitCost: '100',
   });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     if (!selectedPropertyId) return;
+    setLoading(true);
+    setError(null);
     try {
       const [invRes, supRes, poRes] = await Promise.all([
         apiFetch<InventoryDto[]>(
@@ -67,12 +71,18 @@ export default function ProcurementPage() {
       setInventory(invRes);
       setSuppliers(supRes);
       setPos(poRes);
-      if (supRes.length && !selectedSupplierId) setSelectedSupplierId(supRes[0].id);
-      if (invRes.length && !selectedItemId) setSelectedItemId(invRes[0].id);
-    } catch {
-      // ignore
+      if (supRes.length) {
+        setSelectedSupplierId((prev) => prev || supRes[0].id);
+      }
+      if (invRes.length) {
+        setSelectedItemId((prev) => prev || invRes[0].id);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load procurement data');
+    } finally {
+      setLoading(false);
     }
-  }, [selectedPropertyId, category, selectedSupplierId, selectedItemId]);
+  }, [selectedPropertyId, category]);
 
   useEffect(() => {
     loadData();
@@ -83,23 +93,27 @@ export default function ProcurementPage() {
     if (!selectedPropertyId || !selectedSupplierId || !selectedItemId) return;
     const item = inventory.find((i) => i.id === selectedItemId);
     if (!item) return;
-
-    await apiFetch(`/properties/${selectedPropertyId}/procurement/purchase-orders`, {
-      method: 'POST',
-      body: JSON.stringify({
-        supplierId: selectedSupplierId,
-        category: item.category,
-        items: [
-          {
-            inventoryItemId: item.id,
-            quantityOrdered: poQty,
-            unitCost: Number(item.unitCost),
-          },
-        ],
-      }),
-    });
-    setToast('Purchase Order created and sent for Super Admin approval!');
-    loadData();
+    setError(null);
+    try {
+      await apiFetch(`/properties/${selectedPropertyId}/procurement/purchase-orders`, {
+        method: 'POST',
+        body: JSON.stringify({
+          supplierId: selectedSupplierId,
+          category: item.category,
+          items: [
+            {
+              inventoryItemId: item.id,
+              quantityOrdered: Math.max(1, poQty),
+              unitCost: Number(item.unitCost),
+            },
+          ],
+        }),
+      });
+      setToast('Purchase Order created and sent for Super Admin approval!');
+      loadData();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to create purchase order');
+    }
   }
 
   async function receiveGoods(poId: string) {
@@ -119,44 +133,54 @@ export default function ProcurementPage() {
   async function addSupplier(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedPropertyId || !newSupplierName.trim()) return;
-    await apiFetch(`/properties/${selectedPropertyId}/procurement/suppliers`, {
-      method: 'POST',
-      body: JSON.stringify({
-        name: newSupplierName.trim(),
-        phone: newSupplierPhone.trim() || undefined,
-      }),
-    });
-    setNewSupplierName('');
-    setNewSupplierPhone('');
-    setToast('Supplier added!');
-    loadData();
+    setError(null);
+    try {
+      await apiFetch(`/properties/${selectedPropertyId}/procurement/suppliers`, {
+        method: 'POST',
+        body: JSON.stringify({
+          name: newSupplierName.trim(),
+          phone: newSupplierPhone.trim() || undefined,
+        }),
+      });
+      setNewSupplierName('');
+      setNewSupplierPhone('');
+      setToast('Supplier added!');
+      loadData();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to add supplier');
+    }
   }
 
   async function addInventoryItem(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedPropertyId || !newItem.name.trim() || !newItem.sku.trim()) return;
-    await apiFetch(`/properties/${selectedPropertyId}/procurement/inventory`, {
-      method: 'POST',
-      body: JSON.stringify({
-        name: newItem.name.trim(),
-        sku: newItem.sku.trim(),
-        category: newItem.category,
-        unit: newItem.unit.trim() || 'unit',
-        currentStock: 0,
-        minStockThreshold: Number(newItem.minStockThreshold) || 5,
-        unitCost: Number(newItem.unitCost) || 0,
-      }),
-    });
-    setNewItem({
-      name: '',
-      sku: '',
-      category: 'KITCHEN',
-      unit: 'kg',
-      minStockThreshold: '10',
-      unitCost: '100',
-    });
-    setToast('Inventory item added!');
-    loadData();
+    setError(null);
+    try {
+      await apiFetch(`/properties/${selectedPropertyId}/procurement/inventory`, {
+        method: 'POST',
+        body: JSON.stringify({
+          name: newItem.name.trim(),
+          sku: newItem.sku.trim(),
+          category: newItem.category,
+          unit: newItem.unit.trim() || 'unit',
+          currentStock: 0,
+          minStockThreshold: Number(newItem.minStockThreshold) || 5,
+          unitCost: Number(newItem.unitCost) || 0,
+        }),
+      });
+      setNewItem({
+        name: '',
+        sku: '',
+        category: 'KITCHEN',
+        unit: 'kg',
+        minStockThreshold: '10',
+        unitCost: '100',
+      });
+      setToast('Inventory item added!');
+      loadData();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to add inventory item');
+    }
   }
 
   const lowStockItems = inventory.filter((i) => i.isLowStock);
@@ -196,9 +220,21 @@ export default function ProcurementPage() {
           </div>
         </header>
 
+        {error && (
+          <div className="rounded-xl bg-error/10 border border-error px-4 py-3 text-sm text-error">
+            {error}
+          </div>
+        )}
+
         {toast && (
           <div className="rounded-xl bg-light-secondary/35 border border-light-secondary px-4 py-3 text-sm text-light-on-secondary">
             {toast}
+          </div>
+        )}
+
+        {loading && inventory.length === 0 && (
+          <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-6 text-sm text-light-on-surface-variant">
+            Loading inventory and purchase orders…
           </div>
         )}
 

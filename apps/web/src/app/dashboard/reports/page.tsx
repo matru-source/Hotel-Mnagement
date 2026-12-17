@@ -5,15 +5,32 @@ import { DashboardShell } from '@/components/dashboard-shell';
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api-client';
 
+function toCsv(rows: Array<Record<string, unknown>>): string {
+  if (rows.length === 0) return '';
+  const headers = Object.keys(rows[0]);
+  const escape = (val: unknown) => {
+    const s = String(val ?? '');
+    return `"${s.replace(/"/g, '""')}"`;
+  };
+  return [
+    headers.map(escape).join(','),
+    ...rows.map((r) => headers.map((h) => escape(r[h])).join(',')),
+  ].join('\n');
+}
+
 export default function AdminReportsPage() {
   const { selectedPropertyId } = useAuth();
   const [tab, setTab] = useState<'revenue' | 'occupancy' | 'kitchen'>('revenue');
   const [rev, setRev] = useState<any>(null);
   const [occ, setOcc] = useState<any>(null);
   const [kit, setKit] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const loadReports = useCallback(async () => {
     if (!selectedPropertyId) return;
+    setLoading(true);
+    setError(null);
     try {
       const [r1, r2, r3] = await Promise.all([
         apiFetch(`/properties/${selectedPropertyId}/admin/reports/revenue`),
@@ -23,8 +40,10 @@ export default function AdminReportsPage() {
       setRev(r1);
       setOcc(r2);
       setKit(r3);
-    } catch {
-      // ignore
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load reports');
+    } finally {
+      setLoading(false);
     }
   }, [selectedPropertyId]);
 
@@ -33,12 +52,42 @@ export default function AdminReportsPage() {
   }, [loadReports]);
 
   function exportCsv() {
-    const payload = tab === 'revenue' ? rev : tab === 'occupancy' ? occ : kit;
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    let rows: Array<Record<string, unknown>> = [];
+    if (tab === 'revenue' && rev) {
+      rows = (rev.recentFoodBills || []).map((b: any) => ({
+        OrderNumber: b.orderNumber,
+        Source: b.source,
+        Subtotal: b.subtotal,
+        Tax: b.taxAmount,
+        Total: b.totalAmount,
+        PaymentMode: b.paymentMode,
+        PaymentStatus: b.paymentStatus,
+      }));
+    } else if (tab === 'occupancy' && occ) {
+      rows = (occ.bookings || []).map((b: any) => ({
+        BookingNumber: b.bookingNumber,
+        Room: b.room?.roomNumber,
+        Guest: `${b.guest?.firstName || ''} ${b.guest?.lastName || ''}`.trim(),
+        Status: b.status,
+        LateCheckoutApplied: b.lateCheckoutApplied,
+        ExtendedNights: b.extendedNights,
+      }));
+    } else if (tab === 'kitchen' && kit) {
+      rows = (kit.purchaseOrders || []).map((p: any) => ({
+        PONumber: p.poNumber,
+        Category: p.category,
+        Supplier: p.supplier?.name,
+        TotalAmount: p.totalAmount,
+        Status: p.status,
+      }));
+    }
+
+    const csvText = rows.length ? toCsv(rows) : 'No rows available';
+    const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `hrms-${tab}-report.json`;
+    a.download = `hrms-${tab}-report.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -57,8 +106,15 @@ export default function AdminReportsPage() {
           <div className="flex gap-2 no-print">
             <button
               type="button"
+              onClick={loadReports}
+              className="px-4 py-2 rounded-full bg-light-surface border border-light-outline-variant text-xs font-semibold hover:border-light-primary"
+            >
+              Refresh
+            </button>
+            <button
+              type="button"
               onClick={() => window.print()}
-              className="px-4 py-2 rounded-full bg-light-surface border border-light-outline-variant text-xs font-semibold"
+              className="px-4 py-2 rounded-full bg-light-surface border border-light-outline-variant text-xs font-semibold hover:border-light-primary"
             >
               Export PDF
             </button>
@@ -67,10 +123,16 @@ export default function AdminReportsPage() {
               onClick={exportCsv}
               className="px-4 py-2 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold"
             >
-              Export Data
+              Export CSV
             </button>
           </div>
         </header>
+
+        {error && (
+          <div className="rounded-xl bg-error/10 border border-error px-4 py-3 text-sm text-error">
+            {error}
+          </div>
+        )}
 
         {/* Report Switcher */}
         <div className="flex flex-wrap gap-2 no-print">
@@ -108,6 +170,12 @@ export default function AdminReportsPage() {
             3. Kitchen, Cancellations &amp; Procurement
           </button>
         </div>
+
+        {loading && !rev && (
+          <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-6 text-sm text-light-on-surface-variant">
+            Loading reports…
+          </div>
+        )}
 
         {/* REPORT 1: REVENUE & GST */}
         {tab === 'revenue' && rev && (
@@ -149,7 +217,7 @@ export default function AdminReportsPage() {
 
             <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-5">
               <h2 className="font-headline text-lg font-semibold mb-3">Payment Method Breakdown</h2>
-              <div className="grid grid-cols-3 gap-4 font-mono text-sm">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 font-mono text-sm">
                 <div className="p-3 rounded-xl bg-light-surface-container-low">
                   Online: ₹{rev.paymentBreakdown.ONLINE.toFixed(2)}
                 </div>
@@ -160,6 +228,40 @@ export default function AdminReportsPage() {
                   Card / UPI: ₹{rev.paymentBreakdown.CARD_UPI.toFixed(2)}
                 </div>
               </div>
+            </div>
+
+            <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-3">
+              <h2 className="font-headline text-lg font-semibold">Recent Food Bills Ledger</h2>
+              {(rev.recentFoodBills || []).length === 0 ? (
+                <p className="text-sm text-light-on-surface-variant">No food bills recorded yet.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-light-outline-variant text-xs uppercase text-light-on-surface-variant">
+                      <tr>
+                        <th className="py-2 pr-4">Order #</th>
+                        <th className="py-2 pr-4">Source</th>
+                        <th className="py-2 pr-4">Subtotal</th>
+                        <th className="py-2 pr-4">GST</th>
+                        <th className="py-2 pr-4">Total</th>
+                        <th className="py-2">Payment</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-light-outline-variant font-mono text-xs">
+                      {rev.recentFoodBills.map((b: any) => (
+                        <tr key={b.id}>
+                          <td className="py-2 pr-4 font-semibold">{b.orderNumber}</td>
+                          <td className="py-2 pr-4">{b.source}</td>
+                          <td className="py-2 pr-4">₹{Number(b.subtotal).toFixed(2)}</td>
+                          <td className="py-2 pr-4">₹{Number(b.taxAmount).toFixed(2)}</td>
+                          <td className="py-2 pr-4 font-semibold">₹{Number(b.totalAmount).toFixed(2)}</td>
+                          <td className="py-2">{b.paymentMode} ({b.paymentStatus})</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -218,6 +320,40 @@ export default function AdminReportsPage() {
                 ))}
               </div>
             </div>
+
+            <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-3">
+              <h2 className="font-headline text-lg font-semibold">Recent Stays &amp; Late Checkouts</h2>
+              {(occ.bookings || []).length === 0 ? (
+                <p className="text-sm text-light-on-surface-variant">No bookings recorded yet.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-light-outline-variant text-xs uppercase text-light-on-surface-variant">
+                      <tr>
+                        <th className="py-2 pr-4">Booking #</th>
+                        <th className="py-2 pr-4">Room</th>
+                        <th className="py-2 pr-4">Guest</th>
+                        <th className="py-2 pr-4">Status</th>
+                        <th className="py-2">Day-2 Late</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-light-outline-variant text-xs">
+                      {occ.bookings.map((b: any) => (
+                        <tr key={b.id}>
+                          <td className="py-2 pr-4 font-mono font-semibold">{b.bookingNumber}</td>
+                          <td className="py-2 pr-4 font-mono">{b.room?.roomNumber}</td>
+                          <td className="py-2 pr-4">
+                            {b.guest?.firstName} {b.guest?.lastName}
+                          </td>
+                          <td className="py-2 pr-4">{b.status}</td>
+                          <td className="py-2">{b.lateCheckoutApplied ? 'Yes (+Day 2)' : 'No'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -263,7 +399,7 @@ export default function AdminReportsPage() {
               <h2 className="font-headline text-lg font-semibold mb-3">
                 Orders by Source (Room QR vs Table QR vs Waiter Direct)
               </h2>
-              <div className="grid grid-cols-3 gap-4 font-mono text-sm">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 font-mono text-sm">
                 <div className="p-3 rounded-xl bg-light-surface-container-low">
                   Room QR: {kit.summary.sourceBreakdown.ROOM_QR}
                 </div>
@@ -274,6 +410,42 @@ export default function AdminReportsPage() {
                   Waiter Direct: {kit.summary.sourceBreakdown.WAITER_DIRECT}
                 </div>
               </div>
+            </div>
+
+            <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-3">
+              <h2 className="font-headline text-lg font-semibold">Food Cancellation Audit Log</h2>
+              {(kit.cancellations || []).length === 0 ? (
+                <p className="text-sm text-light-on-surface-variant">No cancellation requests yet.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-light-outline-variant text-xs uppercase text-light-on-surface-variant">
+                      <tr>
+                        <th className="py-2 pr-4">Order #</th>
+                        <th className="py-2 pr-4">Reason</th>
+                        <th className="py-2 pr-4">Status</th>
+                        <th className="py-2">Reviewed By</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-light-outline-variant text-xs">
+                      {kit.cancellations.map((c: any) => (
+                        <tr key={c.id}>
+                          <td className="py-2 pr-4 font-mono font-semibold">
+                            {c.foodOrder?.orderNumber}
+                          </td>
+                          <td className="py-2 pr-4">{c.reason}</td>
+                          <td className="py-2 pr-4 font-semibold">{c.status}</td>
+                          <td className="py-2">
+                            {c.reviewedBy
+                              ? `${c.reviewedBy.firstName} ${c.reviewedBy.lastName}`
+                              : 'Pending'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </div>
         )}

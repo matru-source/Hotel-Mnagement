@@ -91,10 +91,14 @@ export default function SuperAdminDashboardPage() {
     isVeg: true,
   });
   const [tab, setTab] = useState<'food' | 'room' | 'po'>('food');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     if (!selectedPropertyId) return;
+    setLoading(true);
+    setError(null);
     try {
       const [appRes, setRes, menuRes] = await Promise.all([
         apiFetch<ApprovalsResponse>(`/properties/${selectedPropertyId}/admin/approvals`),
@@ -110,13 +114,17 @@ export default function SuperAdminDashboardPage() {
       setCategories(menuRes.categories || []);
       setMenuItems(menuRes.items || []);
       setMeals(menuRes.meals || []);
-      if (menuRes.categories?.length && !newDish.categoryId) {
-        setNewDish((prev) => ({ ...prev, categoryId: menuRes.categories[0].id }));
+      if (menuRes.categories?.length) {
+        setNewDish((prev) =>
+          prev.categoryId ? prev : { ...prev, categoryId: menuRes.categories[0].id },
+        );
       }
-    } catch {
-      // ignore
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load admin data');
+    } finally {
+      setLoading(false);
     }
-  }, [selectedPropertyId, newDish.categoryId]);
+  }, [selectedPropertyId]);
 
   useEffect(() => {
     loadAll();
@@ -124,6 +132,7 @@ export default function SuperAdminDashboardPage() {
 
   async function reviewFoodCancel(id: string, approve: boolean) {
     if (!selectedPropertyId) return;
+    setError(null);
     try {
       await apiFetch(
         `/properties/${selectedPropertyId}/admin/approvals/food-cancellation/${id}`,
@@ -132,76 +141,124 @@ export default function SuperAdminDashboardPage() {
       setToast(approve ? 'Food cancellation approved (₹0 charge).' : 'Food cancellation rejected.');
       loadAll();
     } catch (e) {
-      setToast(e instanceof Error ? e.message : 'Action blocked');
+      setError(e instanceof Error ? e.message : 'Action blocked');
     }
   }
 
   async function reviewRoomCancel(id: string, approve: boolean) {
     if (!selectedPropertyId) return;
-    await apiFetch(
-      `/properties/${selectedPropertyId}/admin/approvals/room-cancellation/${id}`,
-      { method: 'POST', body: JSON.stringify({ approve }) },
-    );
-    setToast(approve ? 'Room cancellation approved.' : 'Room cancellation rejected.');
-    loadAll();
+    setError(null);
+    try {
+      await apiFetch(
+        `/properties/${selectedPropertyId}/admin/approvals/room-cancellation/${id}`,
+        { method: 'POST', body: JSON.stringify({ approve }) },
+      );
+      setToast(approve ? 'Room cancellation approved.' : 'Room cancellation rejected.');
+      loadAll();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to review room cancellation');
+    }
   }
 
   async function reviewPo(poId: string, approve: boolean) {
     if (!selectedPropertyId) return;
-    await apiFetch(
-      `/properties/${selectedPropertyId}/procurement/purchase-orders/${poId}/approve`,
-      { method: 'POST', body: JSON.stringify({ approve }) },
-    );
-    setToast(approve ? 'Purchase Order approved for receiving.' : 'Purchase Order rejected.');
-    loadAll();
+    setError(null);
+    try {
+      await apiFetch(
+        `/properties/${selectedPropertyId}/procurement/purchase-orders/${poId}/approve`,
+        { method: 'POST', body: JSON.stringify({ approve }) },
+      );
+      setToast(approve ? 'Purchase Order approved for receiving.' : 'Purchase Order rejected.');
+      loadAll();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to review purchase order');
+    }
   }
 
   async function saveSettings(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedPropertyId || !settings) return;
-    await apiFetch(`/properties/${selectedPropertyId}/settings`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        brandName: settings.brandName,
-        roomGstPercent: Number(settings.roomGstPercent),
-        foodGstPercent: Number(settings.foodGstPercent),
-        serviceChargePercent: Number(settings.serviceChargePercent),
-        checkoutTime: settings.checkoutTime,
-        gracePeriodMinutes: Number(settings.gracePeriodMinutes),
-        lateCheckoutCharge: Number(settings.lateCheckoutCharge),
-        lateCheckoutUseRoomRate: settings.lateCheckoutUseRoomRate,
-      }),
-    });
-    setToast('Dynamic GST, checkout & brand settings saved!');
+    setError(null);
+    try {
+      await apiFetch(`/properties/${selectedPropertyId}/settings`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          brandName: settings.brandName,
+          roomGstPercent: Number(settings.roomGstPercent),
+          foodGstPercent: Number(settings.foodGstPercent),
+          serviceChargePercent: Number(settings.serviceChargePercent),
+          checkoutTime: settings.checkoutTime,
+          gracePeriodMinutes: Number(settings.gracePeriodMinutes),
+          lateCheckoutCharge: Number(settings.lateCheckoutCharge),
+          lateCheckoutUseRoomRate: settings.lateCheckoutUseRoomRate,
+        }),
+      });
+      setToast('Dynamic GST, checkout & brand settings saved!');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to save settings');
+    }
   }
 
   async function addMenuItem(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedPropertyId || !newDish.categoryId || !newDish.name || !newDish.price) return;
-    await apiFetch(`/properties/${selectedPropertyId}/restaurant/menu/items`, {
-      method: 'POST',
-      body: JSON.stringify({
-        categoryId: newDish.categoryId,
-        name: newDish.name.trim(),
-        description: newDish.description.trim() || undefined,
-        price: Number(newDish.price),
-        isVeg: newDish.isVeg,
-        isAvailable: true,
-      }),
-    });
-    setNewDish((prev) => ({ ...prev, name: '', description: '', price: '' }));
-    setToast('Menu item added!');
-    loadAll();
+    setError(null);
+    try {
+      await apiFetch(`/properties/${selectedPropertyId}/restaurant/menu/items`, {
+        method: 'POST',
+        body: JSON.stringify({
+          categoryId: newDish.categoryId,
+          name: newDish.name.trim(),
+          description: newDish.description.trim() || undefined,
+          price: Number(newDish.price),
+          isVeg: newDish.isVeg,
+          isAvailable: true,
+        }),
+      });
+      setNewDish((prev) => ({ ...prev, name: '', description: '', price: '' }));
+      setToast('Menu item added!');
+      loadAll();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to add menu item');
+    }
+  }
+
+  async function toggleMenuAvailability(item: MenuItemDto) {
+    if (!selectedPropertyId) return;
+    setError(null);
+    try {
+      await apiFetch(`/properties/${selectedPropertyId}/restaurant/menu/items`, {
+        method: 'POST',
+        body: JSON.stringify({
+          id: item.id,
+          categoryId: item.categoryId,
+          name: item.name,
+          description: item.description || undefined,
+          price: Number(item.price),
+          isVeg: item.isVeg,
+          isAvailable: !item.isAvailable,
+        }),
+      });
+      setToast(`${item.name} marked ${!item.isAvailable ? 'Available' : 'Unavailable'}.`);
+      loadAll();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to update menu item');
+    }
   }
 
   async function updateMealPrice(meal: MealPackageDto, newPrice: number) {
     if (!selectedPropertyId) return;
-    await apiFetch(`/properties/${selectedPropertyId}/restaurant/meals/${meal.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ pricePerPersonDay: newPrice }),
-    });
-    setToast(`Updated ${meal.name} rate to ₹${newPrice}/day.`);
-    loadAll();
+    setError(null);
+    try {
+      await apiFetch(`/properties/${selectedPropertyId}/restaurant/meals/${meal.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ pricePerPersonDay: newPrice }),
+      });
+      setToast(`Updated ${meal.name} rate to ₹${newPrice}/day.`);
+      loadAll();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to update meal price');
+    }
   }
 
   return (
@@ -217,9 +274,21 @@ export default function SuperAdminDashboardPage() {
           </p>
         </header>
 
+        {error && (
+          <div className="rounded-xl bg-error/10 border border-error px-4 py-3 text-sm text-error">
+            {error}
+          </div>
+        )}
+
         {toast && (
           <div className="rounded-xl bg-light-secondary/35 border border-light-secondary px-4 py-3 text-sm text-light-on-secondary">
             {toast}
+          </div>
+        )}
+
+        {loading && !settings && (
+          <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-6 text-sm text-light-on-surface-variant">
+            Loading Super Admin console…
           </div>
         )}
 
@@ -589,11 +658,24 @@ export default function SuperAdminDashboardPage() {
 
             <div className="max-h-56 overflow-y-auto divide-y divide-light-outline-variant text-sm">
               {menuItems.map((m) => (
-                <div key={m.id} className="py-2 flex justify-between">
+                <div key={m.id} className="py-2 flex items-center justify-between gap-2">
                   <span>
                     {m.name} {m.isVeg ? '🟢' : '🔺'}
                   </span>
-                  <span className="font-mono">₹{Number(m.price).toFixed(2)}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono">₹{Number(m.price).toFixed(2)}</span>
+                    <button
+                      type="button"
+                      onClick={() => toggleMenuAvailability(m)}
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                        m.isAvailable
+                          ? 'bg-success/15 text-success'
+                          : 'bg-light-surface-container text-light-on-surface-variant'
+                      }`}
+                    >
+                      {m.isAvailable ? 'Available' : 'Hidden'}
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
