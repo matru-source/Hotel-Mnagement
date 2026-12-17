@@ -59,6 +59,14 @@ export default function UsersPage() {
   const [formRoleId, setFormRoleId] = useState('');
   const [formPropertyId, setFormPropertyId] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [issuedCredentials, setIssuedCredentials] = useState<{
+    email: string;
+    username: string;
+    password: string;
+  } | null>(null);
+  const [copiedCreds, setCopiedCreds] = useState(false);
+  const [resetUserId, setResetUserId] = useState<string | null>(null);
+  const [resetPasswordVal, setResetPasswordVal] = useState('');
 
   const canManage = hasPermission(PERMISSION_CODES.USER_MANAGE);
 
@@ -122,6 +130,12 @@ export default function UsersPage() {
           ],
         }),
       });
+      setIssuedCredentials({
+        email: formEmail,
+        username: formUsername,
+        password: formPassword,
+      });
+      setCopiedCreds(false);
       setShowCreate(false);
       setFormEmail('');
       setFormUsername('');
@@ -133,6 +147,27 @@ export default function UsersPage() {
       setError(err instanceof ApiError ? err.message : 'Failed to create user');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleResetPassword = async (staff: StaffUser) => {
+    if (resetPasswordVal.length < 8) return;
+    setError(null);
+    try {
+      await apiFetch(`/users/${staff.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ password: resetPasswordVal }),
+      });
+      setIssuedCredentials({
+        email: staff.email,
+        username: staff.username,
+        password: resetPasswordVal,
+      });
+      setCopiedCreds(false);
+      setResetUserId(null);
+      setResetPasswordVal('');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to reset password');
     }
   };
 
@@ -181,10 +216,53 @@ export default function UsersPage() {
         </div>
       )}
 
+      {issuedCredentials && (
+        <div className="rounded-2xl border border-success/40 bg-success/10 p-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="text-xs font-semibold uppercase tracking-wide text-success">
+              Staff Login Credentials (Shown Once — Copy Now)
+            </div>
+            <div className="font-mono text-xs text-light-on-surface flex flex-wrap gap-4">
+              <span>
+                Email: <strong>{issuedCredentials.email}</strong>
+              </span>
+              <span>
+                Username: <strong>{issuedCredentials.username}</strong>
+              </span>
+              <span>
+                Password: <strong>{issuedCredentials.password}</strong>
+              </span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(
+                  `Email: ${issuedCredentials.email}\nUsername: ${issuedCredentials.username}\nPassword: ${issuedCredentials.password}`,
+                );
+                setCopiedCreds(true);
+              }}
+              className="px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold"
+            >
+              {copiedCreds ? 'Copied!' : 'Copy'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setIssuedCredentials(null)}
+              className="px-3 py-1.5 rounded-full border border-light-outline-variant bg-light-surface text-xs font-semibold"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
       {showCreate && canManage && (
         <form
           onSubmit={handleCreateUser}
-          className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm"
+          autoComplete="off"
+          className="rounded-2xl border border-light-outline-variant bg-light-surface p-5 shadow-sm"
         >
           <h2 className="text-sm font-bold text-slate-900">Create Staff Account</h2>
           <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -212,6 +290,8 @@ export default function UsersPage() {
               <label className="block text-xs font-semibold text-slate-700">Email</label>
               <input
                 type="email"
+                name="staff-email"
+                autoComplete="off"
                 required
                 value={formEmail}
                 onChange={(e) => setFormEmail(e.target.value)}
@@ -222,6 +302,8 @@ export default function UsersPage() {
               <label className="block text-xs font-semibold text-slate-700">Username</label>
               <input
                 type="text"
+                name="staff-username"
+                autoComplete="off"
                 required
                 value={formUsername}
                 onChange={(e) => setFormUsername(e.target.value)}
@@ -234,6 +316,8 @@ export default function UsersPage() {
               </label>
               <input
                 type="password"
+                name="staff-temp-password"
+                autoComplete="new-password"
                 required
                 minLength={8}
                 value={formPassword}
@@ -284,8 +368,16 @@ export default function UsersPage() {
             </button>
             <button
               type="submit"
-              disabled={submitting}
-              className="rounded-md bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-60"
+              disabled={
+                submitting ||
+                !formFirstName.trim() ||
+                !formLastName.trim() ||
+                !formEmail.trim() ||
+                !formUsername.trim() ||
+                formPassword.length < 8 ||
+                !formRoleId
+              }
+              className="rounded-full bg-light-primary px-5 py-2 text-sm font-semibold text-light-on-primary transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {submitting ? 'Creating...' : 'Create User'}
             </button>
@@ -378,25 +470,67 @@ export default function UsersPage() {
                   </td>
                   {canManage && (
                     <td className="px-4 py-3 text-right">
-                      {staff.id !== currentUser?.id && (
-                        <button
-                          type="button"
-                          onClick={() => handleToggleActive(staff)}
-                          className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                        >
-                          {staff.isActive ? (
-                            <>
-                              <UserX className="h-3.5 w-3.5 text-red-600" />
-                              Deactivate
-                            </>
-                          ) : (
-                            <>
-                              <UserCheck className="h-3.5 w-3.5 text-emerald-600" />
-                              Reactivate
-                            </>
-                          )}
-                        </button>
-                      )}
+                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                        {resetUserId === staff.id ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <input
+                              type="password"
+                              placeholder="New pass (8+)"
+                              value={resetPasswordVal}
+                              onChange={(e) => setResetPasswordVal(e.target.value)}
+                              className="w-28 rounded-lg border border-slate-300 px-2 py-1 text-xs"
+                            />
+                            <button
+                              type="button"
+                              disabled={resetPasswordVal.length < 8}
+                              onClick={() => handleResetPassword(staff)}
+                              className="rounded-full bg-light-primary px-2.5 py-1 text-[11px] font-semibold text-light-on-primary disabled:opacity-40 disabled:cursor-not-allowed"
+                            >
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setResetUserId(null);
+                                setResetPasswordVal('');
+                              }}
+                              className="rounded-full border border-slate-300 px-2 py-1 text-[11px] font-medium"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setResetUserId(staff.id);
+                              setResetPasswordVal('');
+                            }}
+                            className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                          >
+                            Reset Password
+                          </button>
+                        )}
+                        {staff.id !== currentUser?.id && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleActive(staff)}
+                            className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                          >
+                            {staff.isActive ? (
+                              <>
+                                <UserX className="h-3.5 w-3.5 text-red-600" />
+                                Deactivate
+                              </>
+                            ) : (
+                              <>
+                                <UserCheck className="h-3.5 w-3.5 text-emerald-600" />
+                                Reactivate
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
                     </td>
                   )}
                 </tr>
