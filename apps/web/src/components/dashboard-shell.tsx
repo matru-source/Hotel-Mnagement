@@ -200,6 +200,14 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         hasPermission(PERMISSION_CODES.FOOD_ORDER_CANCEL_APPROVE),
     },
     {
+      href: '/dashboard/qr-codes',
+      label: 'QR Codes & Stickers',
+      icon: QrCode,
+      visible:
+        hasPermission(PERMISSION_CODES.SETTINGS_MANAGE) ||
+        hasPermission(PERMISSION_CODES.ROOM_QR_ORDER_APPROVE),
+    },
+    {
       href: '/dashboard/reports',
       label: 'Admin Reports (3)',
       icon: FileSearch,
