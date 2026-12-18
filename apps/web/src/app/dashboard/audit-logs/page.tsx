@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ApiError, apiFetch } from '@/lib/api-client';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
+import { HotelLoader } from '@/components/hotel-loader';
 
 interface AuditLogItem {
   id: string;
@@ -36,6 +37,7 @@ export default function AuditLogsPage() {
   const [data, setData] = useState<AuditLogResponse | null>(null);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [previewLoader, setPreviewLoader] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadLogs = useCallback((silent = false) => {
@@ -58,11 +60,20 @@ export default function AuditLogsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Security &amp; Operations Audit Logs</h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Immutable log of authentication, authorization, user, role, and property changes.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Security &amp; Operations Audit Logs</h1>
+          <p className="mt-1 text-sm text-slate-600">
+            Immutable log of authentication, authorization, user, role, and property changes.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setPreviewLoader((prev) => !prev)}
+          className="rounded-full border border-light-outline-variant bg-light-surface px-4 py-1.5 text-xs font-semibold text-light-on-surface hover:border-light-primary"
+        >
+          {previewLoader ? 'Show Audit Logs' : 'Preview Loader'}
+        </button>
       </div>
 
       {error && (
@@ -83,10 +94,10 @@ export default function AuditLogsPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
-            {loading ? (
+            {loading || previewLoader ? (
               <tr>
-                <td colSpan={5} className="px-4 py-6 text-center text-slate-500">
-                  Loading audit logs...
+                <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
+                  <HotelLoader label="Loading audit logs..." />
                 </td>
               </tr>
             ) : !data || data.items.length === 0 ? (
