@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api-client';
+import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 
 interface FoodOrderDto {
   id: string;
@@ -39,9 +40,9 @@ export default function ReceptionQrOrdersPage() {
   const [toast, setToast] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState<Record<string, string>>({});
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (silent = false) => {
     if (!selectedPropertyId) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const [ordRes, bkgRes] = await Promise.all([
         apiFetch<FoodOrderDto[]>(
@@ -56,13 +57,15 @@ export default function ReceptionQrOrdersPage() {
     } catch {
       // handled silently
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [selectedPropertyId]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useAutoRefresh(() => loadData(true), 15000, Boolean(selectedPropertyId));
 
   async function confirmRoomQr(orderId: string, approve: boolean) {
     if (!selectedPropertyId) return;
@@ -137,7 +140,7 @@ export default function ReceptionQrOrdersPage() {
           </div>
           <button
             type="button"
-            onClick={loadData}
+            onClick={() => loadData()}
             className="px-4 py-2 rounded-full bg-light-surface border border-light-outline-variant text-xs font-semibold hover:border-light-primary"
           >
             Refresh

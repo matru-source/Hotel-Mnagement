@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api-client';
+import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 
 interface InventoryDto {
   id: string;
@@ -53,10 +54,12 @@ export default function ProcurementPage() {
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (silent = false) => {
     if (!selectedPropertyId) return;
-    setLoading(true);
-    setError(null);
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const [invRes, supRes, poRes] = await Promise.all([
         apiFetch<InventoryDto[]>(
@@ -79,13 +82,15 @@ export default function ProcurementPage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load procurement data');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [selectedPropertyId, category]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useAutoRefresh(() => loadData(true), 15000, Boolean(selectedPropertyId));
 
   async function createPo(e: React.FormEvent) {
     e.preventDefault();

@@ -5,6 +5,7 @@ import { PERMISSION_CODES } from '@hrms/shared';
 import { Plus, Search, UserCheck, UserX } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { ApiError, apiFetch } from '@/lib/api-client';
+import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 
 interface StaffAssignment {
   id: string;
@@ -70,9 +71,11 @@ export default function UsersPage() {
 
   const canManage = hasPermission(PERMISSION_CODES.USER_MANAGE);
 
-  const loadUsers = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const loadUsers = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const qs = new URLSearchParams();
       if (search.trim()) qs.set('search', search.trim());
@@ -83,13 +86,15 @@ export default function UsersPage() {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to load staff users');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [search, roleFilter]);
 
   useEffect(() => {
     void loadUsers();
   }, [loadUsers]);
+
+  useAutoRefresh(() => loadUsers(true), 15000);
 
   useEffect(() => {
     if (hasPermission(PERMISSION_CODES.ROLE_VIEW)) {

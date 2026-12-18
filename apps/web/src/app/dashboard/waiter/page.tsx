@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api-client';
+import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 
 interface TableDto {
   id: string;
@@ -64,6 +65,8 @@ export default function WaiterPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useAutoRefresh(loadData, 15000, Boolean(selectedPropertyId));
 
   async function confirmTableQr(orderId: string, tableNumber?: string) {
     if (!selectedPropertyId) return;

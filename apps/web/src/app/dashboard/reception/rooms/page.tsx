@@ -5,6 +5,7 @@ import { PERMISSION_CODES } from '@hrms/shared';
 import { History, Sparkles } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { ApiError, apiFetch } from '@/lib/api-client';
+import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 
 type OccupancyStatus = 'VACANT' | 'OCCUPIED' | 'OUT_OF_SERVICE';
 type CleaningStatus = 'CLEAN' | 'DIRTY' | 'IN_PROGRESS' | 'INSPECTED';
@@ -59,13 +60,15 @@ export default function ReceptionRoomsPage() {
   const [logs, setLogs] = useState<CleaningLogEntry[]>([]);
   const [loadingLogs, setLoadingLogs] = useState(false);
 
-  const loadRooms = useCallback(async () => {
+  const loadRooms = useCallback(async (silent = false) => {
     if (!selectedPropertyId) {
-      setLoading(false);
+      if (!silent) setLoading(false);
       return;
     }
-    setLoading(true);
-    setError(null);
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const qs = new URLSearchParams();
       if (occupancyFilter) qs.set('occupancyStatus', occupancyFilter);
@@ -78,13 +81,15 @@ export default function ReceptionRoomsPage() {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to load rooms');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [selectedPropertyId, occupancyFilter, cleaningFilter]);
 
   useEffect(() => {
     void loadRooms();
   }, [loadRooms]);
+
+  useAutoRefresh(() => loadRooms(true), 15000, Boolean(selectedPropertyId));
 
   const handleUpdateCleaning = async (room: RoomItem, nextStatus: CleaningStatus) => {
     if (!selectedPropertyId) return;

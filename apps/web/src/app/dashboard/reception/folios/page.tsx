@@ -6,6 +6,7 @@ import { PERMISSION_CODES } from '@hrms/shared';
 import { ReceiptText, Search } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { ApiError, apiFetch } from '@/lib/api-client';
+import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 
 interface FolioListItem {
   id: string;
@@ -45,13 +46,15 @@ export default function FoliosDirectoryPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadFolios = useCallback(async () => {
+  const loadFolios = useCallback(async (silent = false) => {
     if (!selectedPropertyId || !canManageFolios) {
-      setLoading(false);
+      if (!silent) setLoading(false);
       return;
     }
-    setLoading(true);
-    setError(null);
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const qs = new URLSearchParams();
       if (statusFilter) qs.set('status', statusFilter);
@@ -64,13 +67,15 @@ export default function FoliosDirectoryPage() {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to load room folios');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [selectedPropertyId, canManageFolios, statusFilter, search]);
 
   useEffect(() => {
     void loadFolios();
   }, [loadFolios]);
+
+  useAutoRefresh(() => loadFolios(true), 15000, Boolean(selectedPropertyId && canManageFolios));
 
   if (!canManageFolios) {
     return (

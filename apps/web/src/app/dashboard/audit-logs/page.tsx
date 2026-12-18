@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ApiError, apiFetch } from '@/lib/api-client';
+import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 
 interface AuditLogItem {
   id: string;
@@ -37,13 +38,23 @@ export default function AuditLogsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    setLoading(true);
+  const loadLogs = useCallback((silent = false) => {
+    if (!silent) setLoading(true);
     apiFetch<AuditLogResponse>(`/audit-logs?page=${page}&limit=20`)
       .then(setData)
-      .catch((err) => setError(err instanceof ApiError ? err.message : 'Failed to load audit logs'))
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (!silent) setError(err instanceof ApiError ? err.message : 'Failed to load audit logs');
+      })
+      .finally(() => {
+        if (!silent) setLoading(false);
+      });
   }, [page]);
+
+  useEffect(() => {
+    loadLogs();
+  }, [loadLogs]);
+
+  useAutoRefresh(() => loadLogs(true), 15000);
 
   return (
     <div className="space-y-6">

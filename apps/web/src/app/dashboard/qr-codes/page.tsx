@@ -5,6 +5,7 @@ import QRCode from 'qrcode';
 import { Check, Copy, Download, ExternalLink, Printer, QrCode, Search } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api-client';
+import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 
 interface TableDto {
   id: string;
@@ -52,10 +53,12 @@ export default function QrCodesPage() {
     }
   }, []);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (silent = false) => {
     if (!selectedPropertyId) return;
-    setLoading(true);
-    setError(null);
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const [tablesData, roomsData, propsData] = await Promise.all([
         apiFetch<TableDto[]>(`/properties/${selectedPropertyId}/restaurant/tables`),
@@ -71,13 +74,15 @@ export default function QrCodesPage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load tables and rooms');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [selectedPropertyId]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useAutoRefresh(() => loadData(true), 15000, Boolean(selectedPropertyId));
 
   const cards = useMemo<QrCardItem[]>(() => {
     if (activeTab === 'tables') {

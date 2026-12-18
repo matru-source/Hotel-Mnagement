@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
+import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
@@ -31,25 +32,29 @@ export default function TableQrOrderingPage() {
   const [submittedOrder, setSubmittedOrder] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    async function load() {
+  const loadTableMenu = useCallback(
+    async (silent = false) => {
       try {
         const res = await fetch(`${API_BASE}/public/qr/table/${encodeURIComponent(tableNumber)}`);
         if (!res.ok) throw new Error('Table not found');
         const json = (await res.json()) as TableQrResponse;
-        if (active) setData(json);
+        setData(json);
       } catch (e) {
-        if (active) setErrorMsg(e instanceof Error ? e.message : 'Unable to load table menu');
+        if (!silent) {
+          setErrorMsg(e instanceof Error ? e.message : 'Unable to load table menu');
+        }
       } finally {
-        if (active) setLoading(false);
+        if (!silent) setLoading(false);
       }
-    }
-    load();
-    return () => {
-      active = false;
-    };
-  }, [tableNumber]);
+    },
+    [tableNumber],
+  );
+
+  useEffect(() => {
+    void loadTableMenu();
+  }, [loadTableMenu]);
+
+  useAutoRefresh(() => loadTableMenu(true), 15000);
 
   const items = data?.items ?? [];
   const totalCount = Object.values(qty).reduce((a, b) => a + b, 0);

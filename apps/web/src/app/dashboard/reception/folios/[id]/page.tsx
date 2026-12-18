@@ -7,6 +7,7 @@ import { PERMISSION_CODES } from '@hrms/shared';
 import { ArrowLeft, Ban, CreditCard, PlusCircle, Printer, RotateCcw } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { ApiError, apiFetch } from '@/lib/api-client';
+import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 
 interface LineItem {
   id: string;
@@ -122,13 +123,15 @@ export default function FolioLedgerDetailPage() {
   const [refundReason, setRefundReason] = useState('');
   const [refundIdempotencyKey, setRefundIdempotencyKey] = useState('');
 
-  const loadFolio = useCallback(async () => {
+  const loadFolio = useCallback(async (silent = false) => {
     if (!selectedPropertyId || !folioId || !canManageFolios) {
-      setLoading(false);
+      if (!silent) setLoading(false);
       return;
     }
-    setLoading(true);
-    setError(null);
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const detail = await apiFetch<FolioDetail>(
         `/properties/${selectedPropertyId}/folios/${folioId}`,
@@ -137,13 +140,15 @@ export default function FolioLedgerDetailPage() {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to load folio ledger');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [selectedPropertyId, folioId, canManageFolios]);
 
   useEffect(() => {
     void loadFolio();
   }, [loadFolio]);
+
+  useAutoRefresh(() => loadFolio(true), 15000, Boolean(selectedPropertyId && folioId && canManageFolios));
 
   const handlePostCharge = async (e: React.FormEvent) => {
     e.preventDefault();

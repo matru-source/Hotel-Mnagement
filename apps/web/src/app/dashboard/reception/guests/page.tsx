@@ -5,6 +5,7 @@ import { PERMISSION_CODES } from '@hrms/shared';
 import { Pencil, Plus, Search } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { ApiError, apiFetch } from '@/lib/api-client';
+import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 
 interface GuestItem {
   id: string;
@@ -52,13 +53,15 @@ export default function GuestsDirectoryPage() {
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const loadGuests = useCallback(async () => {
+  const loadGuests = useCallback(async (silent = false) => {
     if (!canManageGuests) {
-      setLoading(false);
+      if (!silent) setLoading(false);
       return;
     }
-    setLoading(true);
-    setError(null);
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const qs = new URLSearchParams({ page: String(page), limit: '20' });
       if (search.trim()) qs.set('search', search.trim());
@@ -67,13 +70,15 @@ export default function GuestsDirectoryPage() {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to load guests');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [canManageGuests, page, search]);
 
   useEffect(() => {
     void loadGuests();
   }, [loadGuests]);
+
+  useAutoRefresh(() => loadGuests(true), 15000, Boolean(canManageGuests));
 
   if (!canManageGuests) {
     return (

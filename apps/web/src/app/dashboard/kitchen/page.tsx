@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api-client';
+import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 
 interface FoodOrderDto {
   id: string;
@@ -46,6 +47,8 @@ export default function KitchenDisplayAndBillingPage() {
   useEffect(() => {
     loadOrders();
   }, [loadOrders]);
+
+  useAutoRefresh(loadOrders, 15000, Boolean(selectedPropertyId));
 
   async function updateStage(orderId: string, status: 'ACCEPTED' | 'PREPARING' | 'READY') {
     if (!selectedPropertyId) return;

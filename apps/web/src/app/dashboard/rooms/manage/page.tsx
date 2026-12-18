@@ -5,6 +5,7 @@ import { PERMISSION_CODES } from '@hrms/shared';
 import { BedDouble, Plus } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { ApiError, apiFetch } from '@/lib/api-client';
+import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 
 interface RoomTypeItem {
   id: string;
@@ -61,13 +62,15 @@ export default function RoomMasterManagePage() {
   const [roomNotes, setRoomNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (silent = false) => {
     if (!selectedPropertyId) {
-      setLoading(false);
+      if (!silent) setLoading(false);
       return;
     }
-    setLoading(true);
-    setError(null);
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const [typesRes, roomsRes] = await Promise.all([
         apiFetch<RoomTypeItem[]>(
@@ -84,13 +87,15 @@ export default function RoomMasterManagePage() {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to load room master data');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [selectedPropertyId, roomTypeId]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useAutoRefresh(() => loadData(true), 15000, Boolean(selectedPropertyId));
 
   if (!canManage) {
     return (

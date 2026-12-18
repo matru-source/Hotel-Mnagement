@@ -6,6 +6,7 @@ import { PERMISSION_CODES, SYSTEM_ROLE_CODES } from '@hrms/shared';
 import { CalendarSearch, LogIn, LogOut, Plus, Printer, Receipt, XCircle } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { ApiError, apiFetch } from '@/lib/api-client';
+import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 
 type BookingStatus =
   | 'RESERVED'
@@ -212,13 +213,15 @@ export default function BookingsPage() {
   const [postNightTarget, setPostNightTarget] = useState<BookingItem | null>(null);
   const [selectedStayDate, setSelectedStayDate] = useState('');
 
-  const loadBookings = useCallback(async () => {
+  const loadBookings = useCallback(async (silent = false) => {
     if (!selectedPropertyId || !canManageBookings) {
-      setLoading(false);
+      if (!silent) setLoading(false);
       return;
     }
-    setLoading(true);
-    setError(null);
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const qs = new URLSearchParams();
       if (statusFilter) qs.set('status', statusFilter);
@@ -237,13 +240,15 @@ export default function BookingsPage() {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to load bookings');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [selectedPropertyId, canManageBookings, canManagePayments, statusFilter, search]);
 
   useEffect(() => {
     void loadBookings();
   }, [loadBookings]);
+
+  useAutoRefresh(() => loadBookings(true), 15000, Boolean(selectedPropertyId && canManageBookings));
 
   const handleSearchAvailability = async () => {
     if (!selectedPropertyId) return;

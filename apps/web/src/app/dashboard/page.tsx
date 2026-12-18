@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { PERMISSION_CODES } from '@hrms/shared';
 import { Building2, ShieldAlert, ShieldCheck, Users } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api-client';
+import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 
 interface OrganizationOverview {
   id: string;
@@ -23,11 +24,17 @@ export default function DashboardOverviewPage() {
   const [org, setOrg] = useState<OrganizationOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadOverview = useCallback(() => {
     apiFetch<OrganizationOverview>('/organization')
       .then(setOrg)
       .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load organization'));
   }, []);
+
+  useEffect(() => {
+    loadOverview();
+  }, [loadOverview]);
+
+  useAutoRefresh(loadOverview, 15000);
 
   return (
     <div className="space-y-6">

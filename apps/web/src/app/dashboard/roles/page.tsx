@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { PERMISSION_CODES } from '@hrms/shared';
 import { ShieldCheck } from 'lucide-react';
 import { ApiError, apiFetch } from '@/lib/api-client';
+import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 
 interface PermissionItem {
   id: string;
@@ -27,12 +28,22 @@ export default function RolesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadRoles = useCallback((silent = false) => {
     apiFetch<RoleItem[]>('/roles')
       .then(setRoles)
-      .catch((err) => setError(err instanceof ApiError ? err.message : 'Failed to load roles'))
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (!silent) setError(err instanceof ApiError ? err.message : 'Failed to load roles');
+      })
+      .finally(() => {
+        if (!silent) setLoading(false);
+      });
   }, []);
+
+  useEffect(() => {
+    loadRoles();
+  }, [loadRoles]);
+
+  useAutoRefresh(() => loadRoles(true), 15000);
 
   return (
     <div className="space-y-6">

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api-client';
+import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 
 interface ApprovalsResponse {
   foodCancellations: Array<{
@@ -158,6 +159,20 @@ export default function SuperAdminDashboardPage() {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  const refreshApprovalsSilently = useCallback(async () => {
+    if (!selectedPropertyId) return;
+    try {
+      const appRes = await apiFetch<ApprovalsResponse>(
+        `/properties/${selectedPropertyId}/admin/approvals`,
+      );
+      setApprovals(appRes);
+    } catch {
+      // ignore silent background refresh errors
+    }
+  }, [selectedPropertyId]);
+
+  useAutoRefresh(refreshApprovalsSilently, 15000, Boolean(selectedPropertyId));
 
   async function reviewFoodCancel(id: string, approve: boolean) {
     if (!selectedPropertyId) return;

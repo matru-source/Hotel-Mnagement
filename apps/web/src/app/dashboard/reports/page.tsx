@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api-client';
+import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 
 function toCsv(rows: Array<Record<string, unknown>>): string {
   if (rows.length === 0) return '';
@@ -26,10 +27,12 @@ export default function AdminReportsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadReports = useCallback(async () => {
+  const loadReports = useCallback(async (silent = false) => {
     if (!selectedPropertyId) return;
-    setLoading(true);
-    setError(null);
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const [r1, r2, r3] = await Promise.all([
         apiFetch(`/properties/${selectedPropertyId}/admin/reports/revenue`),
@@ -42,13 +45,15 @@ export default function AdminReportsPage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load reports');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [selectedPropertyId]);
 
   useEffect(() => {
     loadReports();
   }, [loadReports]);
+
+  useAutoRefresh(() => loadReports(true), 15000, Boolean(selectedPropertyId));
 
   function exportCsv() {
     let rows: Array<Record<string, unknown>> = [];
@@ -104,7 +109,7 @@ export default function AdminReportsPage() {
           <div className="flex gap-2 no-print">
             <button
               type="button"
-              onClick={loadReports}
+              onClick={() => loadReports()}
               className="px-4 py-2 rounded-full bg-light-surface border border-light-outline-variant text-xs font-semibold hover:border-light-primary"
             >
               Refresh

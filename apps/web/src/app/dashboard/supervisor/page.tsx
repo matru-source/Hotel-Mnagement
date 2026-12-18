@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api-client';
+import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 
 interface RoomDto {
   id: string;
@@ -34,6 +35,8 @@ export default function RoomSupervisorPage() {
   useEffect(() => {
     loadRooms();
   }, [loadRooms]);
+
+  useAutoRefresh(loadRooms, 15000, Boolean(selectedPropertyId));
 
   function getRoomChecks(roomId: string) {
     return (

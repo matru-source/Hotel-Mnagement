@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
+import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
@@ -44,11 +45,13 @@ export default function RoomQrOrderingPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const verifyStay = useCallback(
-    async (codeToVerify: string) => {
+    async (codeToVerify: string, silent = false) => {
       const normalized = codeToVerify.trim().toUpperCase();
       if (!normalized) return;
-      setLoading(true);
-      setNeedsStayIdPrompt(false);
+      if (!silent) {
+        setLoading(true);
+        setNeedsStayIdPrompt(false);
+      }
       try {
         const res = await fetch(
           `${API_BASE}/public/qr/room/${encodeURIComponent(roomNumber)}?stayId=${encodeURIComponent(normalized)}`,
@@ -59,14 +62,16 @@ export default function RoomQrOrderingPage() {
           window.sessionStorage.setItem(`hrms_room_stay_${roomNumber}`, normalized);
         }
       } catch {
-        setData({
-          expired: true,
-          reason: 'ID Expired',
-          message: 'Unable to verify active stay. Please contact Reception.',
-          roomNumber,
-        });
+        if (!silent) {
+          setData({
+            expired: true,
+            reason: 'ID Expired',
+            message: 'Unable to verify active stay. Please contact Reception.',
+            roomNumber,
+          });
+        }
       } finally {
-        setLoading(false);
+        if (!silent) setLoading(false);
       }
     },
     [roomNumber],
@@ -87,6 +92,12 @@ export default function RoomQrOrderingPage() {
       setLoading(false);
     }
   }, [roomNumber, stayIdFromUrl, verifyStay]);
+
+  useAutoRefresh(
+    () => verifyStay(stayIdInput, true),
+    15000,
+    Boolean(!needsStayIdPrompt && stayIdInput.trim() && !data?.expired),
+  );
 
   const items = data?.items ?? [];
   const totalCount = Object.values(qty).reduce((a, b) => a + b, 0);

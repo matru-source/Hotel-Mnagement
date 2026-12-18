@@ -5,6 +5,7 @@ import { PERMISSION_CODES, PropertyType } from '@hrms/shared';
 import { Building2, Plus } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { ApiError, apiFetch } from '@/lib/api-client';
+import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 
 interface PropertyItem {
   id: string;
@@ -35,22 +36,26 @@ export default function PropertiesPage() {
 
   const canManage = hasPermission(PERMISSION_CODES.PROPERTY_MANAGE);
 
-  const loadProperties = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const loadProperties = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const list = await apiFetch<PropertyItem[]>('/properties');
       setProperties(list);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to load properties');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void loadProperties();
   }, [loadProperties]);
+
+  useAutoRefresh(() => loadProperties(true), 15000);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
