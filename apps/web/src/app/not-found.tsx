@@ -48,24 +48,24 @@ export default function NotFoundPage() {
       const cropH = h * 0.96;
 
       ctx.clearRect(0, 0, w, h);
+      ctx.globalCompositeOperation = 'source-over';
       ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, w, h);
 
-      // Softly paint out the two Gemini sparkle watermarks in the bottom-right corner
-      const patchX = w * 0.87;
-      const patchY = h * 0.77;
-      const grad = ctx.createRadialGradient(
-        w * 0.93,
-        h * 0.88,
-        w * 0.02,
-        w * 0.92,
-        h * 0.87,
-        w * 0.12,
-      );
-      grad.addColorStop(0, 'rgba(250, 248, 244, 1)');
-      grad.addColorStop(0.65, 'rgba(250, 248, 244, 0.95)');
-      grad.addColorStop(1, 'rgba(250, 248, 244, 0)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(patchX - w * 0.08, patchY - h * 0.08, w * 0.25, h * 0.35);
+      // Tightly erase only the two bottom-right Gemini sparkle watermarks without touching the cat
+      ctx.globalCompositeOperation = 'destination-out';
+      const eraseStar = (cx: number, cy: number, r: number) => {
+        const g = ctx.createRadialGradient(cx, cy, r * 0.25, cx, cy, r);
+        g.addColorStop(0, 'rgba(0, 0, 0, 1)');
+        g.addColorStop(0.65, 'rgba(0, 0, 0, 0.9)');
+        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+      };
+      eraseStar(w * 0.915, h * 0.84, w * 0.042);
+      eraseStar(w * 0.96, h * 0.92, w * 0.055);
+      ctx.globalCompositeOperation = 'source-over';
     };
 
     // Ping-pong sequence (0..39..1) for seamless continuous motion with zero jump
@@ -129,6 +129,16 @@ export default function NotFoundPage() {
           <canvas
             ref={canvasRef}
             className="base-artwork"
+            style={{
+              mixBlendMode: 'multiply',
+              filter: 'brightness(1.18) contrast(1.06)',
+              WebkitMaskImage:
+                'linear-gradient(to right, transparent 0%, black 14%, black 86%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 12%, black 85%, transparent 100%)',
+              WebkitMaskComposite: 'source-in',
+              maskImage:
+                'linear-gradient(to right, transparent 0%, black 14%, black 86%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 12%, black 85%, transparent 100%)',
+              maskComposite: 'intersect',
+            }}
             aria-label="Animated hotel chef and bellhop uncovering a 404 pastry"
           />
         </div>
@@ -233,20 +243,6 @@ export default function NotFoundPage() {
           width: 100%;
           height: 100%;
           display: block;
-          mix-blend-mode: multiply;
-          filter: brightness(1.16) contrast(1.06);
-          -webkit-mask-image: radial-gradient(
-            ellipse 76% 74% at 50% 50%,
-            #000 54%,
-            rgba(0, 0, 0, 0.5) 74%,
-            transparent 97%
-          );
-          mask-image: radial-gradient(
-            ellipse 76% 74% at 50% 50%,
-            #000 54%,
-            rgba(0, 0, 0, 0.5) 74%,
-            transparent 97%
-          );
         }
 
         .eyebrow {
