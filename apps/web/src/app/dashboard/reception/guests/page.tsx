@@ -6,6 +6,7 @@ import { Pencil, Plus, Search } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { ApiError, apiFetch } from '@/lib/api-client';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
+import { HotelLoader } from '@/components/hotel-loader';
 
 interface GuestItem {
   id: string;
@@ -330,7 +331,7 @@ export default function GuestsDirectoryPage() {
             {loading ? (
               <tr>
                 <td colSpan={5} className="px-4 py-6 text-center text-slate-500">
-                  Loading guests...
+                  <HotelLoader label="Loading guests..." />
                 </td>
               </tr>
             ) : !data || data.items.length === 0 ? (

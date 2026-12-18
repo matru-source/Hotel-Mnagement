@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { AlertTriangle, ArrowLeft, CheckCircle2, Lock, ShieldCheck } from 'lucide-react';
 import { PublicFooter } from '@/components/public-footer';
 import { PublicNavbar } from '@/components/public-navbar';
+import { HotelLoader } from '@/components/hotel-loader';
 import {
   createOnlineBookingGroup,
   fetchPublicAvailability,
@@ -432,7 +433,7 @@ function CheckoutContent() {
 
 export default function BookingCheckoutPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-sm text-slate-500">Loading checkout...</div>}>
+    <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-light-background"><HotelLoader label="Loading checkout..." /></div>}>
       <CheckoutContent />
     </Suspense>
   );

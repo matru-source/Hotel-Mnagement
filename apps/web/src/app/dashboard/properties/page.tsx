@@ -6,6 +6,7 @@ import { Building2, Plus } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { ApiError, apiFetch } from '@/lib/api-client';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
+import { HotelLoader } from '@/components/hotel-loader';
 
 interface PropertyItem {
   id: string;
@@ -187,8 +188,8 @@ export default function PropertiesPage() {
 
       <div className="grid gap-4 md:grid-cols-2">
         {loading ? (
-          <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-500">
-            Loading properties...
+          <div className="md:col-span-2 rounded-lg border border-slate-200 bg-white p-6 flex justify-center">
+            <HotelLoader label="Loading properties..." />
           </div>
         ) : (
           properties.map((prop) => (

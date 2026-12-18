@@ -8,6 +8,7 @@ import { ArrowLeft, Ban, CreditCard, PlusCircle, Printer, RotateCcw } from 'luci
 import { useAuth } from '@/contexts/auth-context';
 import { ApiError, apiFetch } from '@/lib/api-client';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
+import { HotelLoader } from '@/components/hotel-loader';
 
 interface LineItem {
   id: string;
@@ -274,8 +275,8 @@ export default function FolioLedgerDetailPage() {
 
   if (loading || !folio) {
     return (
-      <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-600">
-        {error ? error : 'Loading folio ledger...'}
+      <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-600 flex justify-center">
+        {error ? error : <HotelLoader label="Loading folio ledger..." />}
       </div>
     );
   }

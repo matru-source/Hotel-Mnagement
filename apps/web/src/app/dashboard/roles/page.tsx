@@ -5,6 +5,7 @@ import { PERMISSION_CODES } from '@hrms/shared';
 import { ShieldCheck } from 'lucide-react';
 import { ApiError, apiFetch } from '@/lib/api-client';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
+import { HotelLoader } from '@/components/hotel-loader';
 
 interface PermissionItem {
   id: string;
@@ -61,8 +62,8 @@ export default function RolesPage() {
       )}
 
       {loading ? (
-        <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-500">
-          Loading roles...
+        <div className="rounded-lg border border-slate-200 bg-white p-6 flex justify-center">
+          <HotelLoader label="Loading roles..." />
         </div>
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">

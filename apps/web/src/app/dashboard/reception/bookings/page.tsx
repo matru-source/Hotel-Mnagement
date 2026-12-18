@@ -7,6 +7,7 @@ import { CalendarSearch, LogIn, LogOut, Plus, Printer, Receipt, XCircle } from '
 import { useAuth } from '@/contexts/auth-context';
 import { ApiError, apiFetch } from '@/lib/api-client';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
+import { HotelLoader } from '@/components/hotel-loader';
 
 type BookingStatus =
   | 'RESERVED'
@@ -726,7 +727,7 @@ export default function BookingsPage() {
             {loading ? (
               <tr>
                 <td colSpan={6} className="px-4 py-6 text-center text-slate-500">
-                  Loading bookings...
+                  <HotelLoader label="Loading bookings..." />
                 </td>
               </tr>
             ) : bookings.length === 0 ? (

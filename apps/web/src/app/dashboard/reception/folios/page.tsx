@@ -7,6 +7,7 @@ import { ReceiptText, Search } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { ApiError, apiFetch } from '@/lib/api-client';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
+import { HotelLoader } from '@/components/hotel-loader';
 
 interface FolioListItem {
   id: string;
@@ -147,7 +148,7 @@ export default function FoliosDirectoryPage() {
             {loading ? (
               <tr>
                 <td colSpan={6} className="px-4 py-6 text-center text-slate-500">
-                  Loading folios...
+                  <HotelLoader label="Loading folios..." />
                 </td>
               </tr>
             ) : folios.length === 0 ? (

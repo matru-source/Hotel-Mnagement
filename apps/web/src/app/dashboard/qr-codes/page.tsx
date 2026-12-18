@@ -6,6 +6,7 @@ import { Check, Copy, Download, ExternalLink, Printer, QrCode, Search } from 'lu
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api-client';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
+import { HotelLoader } from '@/components/hotel-loader';
 
 interface TableDto {
   id: string;
@@ -311,8 +312,8 @@ export default function QrCodesPage() {
       )}
 
       {loading ? (
-        <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-8 text-center text-sm text-light-on-surface-variant">
-          Loading {activeTab}...
+        <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-8 flex justify-center">
+          <HotelLoader label={`Loading ${activeTab}...`} />
         </div>
       ) : filteredCards.length === 0 ? (
         <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-8 text-center text-sm text-light-on-surface-variant">

@@ -6,6 +6,7 @@ import { History, Sparkles } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { ApiError, apiFetch } from '@/lib/api-client';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
+import { HotelLoader } from '@/components/hotel-loader';
 
 type OccupancyStatus = 'VACANT' | 'OCCUPIED' | 'OUT_OF_SERVICE';
 type CleaningStatus = 'CLEAN' | 'DIRTY' | 'IN_PROGRESS' | 'INSPECTED';
@@ -172,8 +173,8 @@ export default function ReceptionRoomsPage() {
       </div>
 
       {loading ? (
-        <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-500">
-          Loading rooms...
+        <div className="rounded-lg border border-slate-200 bg-white p-6 flex justify-center">
+          <HotelLoader label="Loading rooms..." />
         </div>
       ) : rooms.length === 0 ? (
         <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-500">

@@ -6,6 +6,7 @@ import { Plus, Search, UserCheck, UserX } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { ApiError, apiFetch } from '@/lib/api-client';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
+import { HotelLoader } from '@/components/hotel-loader';
 
 interface StaffAssignment {
   id: string;
@@ -430,7 +431,7 @@ export default function UsersPage() {
             {loading ? (
               <tr>
                 <td colSpan={5} className="px-4 py-6 text-center text-slate-500">
-                  Loading users...
+                  <HotelLoader label="Loading users..." />
                 </td>
               </tr>
             ) : users.length === 0 ? (

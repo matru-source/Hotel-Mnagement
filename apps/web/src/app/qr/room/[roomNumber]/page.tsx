@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 import { GuestOrderDto, GuestOrderStatusList } from '@/components/guest-order-status-list';
+import { HotelLoader } from '@/components/hotel-loader';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
@@ -187,9 +188,7 @@ export default function RoomQrOrderingPage() {
   if (loading) {
     return (
       <div className="min-h-screen bg-light-background flex items-center justify-center p-6">
-        <p className="font-mono text-sm text-light-on-surface-variant">
-          Verifying Room {roomNumber} stay session…
-        </p>
+        <HotelLoader label={`Verifying Room ${roomNumber} stay session…`} />
       </div>
     );
   }

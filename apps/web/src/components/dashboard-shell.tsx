@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api-client';
+import { HotelLoader } from '@/components/hotel-loader';
 
 interface PropertySummary {
   id: string;
@@ -74,10 +75,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
   if (loading || !user) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50">
-        <div className="rounded-lg border border-slate-200 bg-white px-6 py-4 text-sm text-slate-600 shadow-sm">
-          Loading workspace session...
-        </div>
+      <div className="flex min-h-screen items-center justify-center bg-light-background">
+        <HotelLoader label="Loading workspace session..." />
       </div>
     );
   }

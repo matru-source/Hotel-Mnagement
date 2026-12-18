@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { PublicFooter } from '@/components/public-footer';
 import { PublicNavbar } from '@/components/public-navbar';
+import { HotelLoader } from '@/components/hotel-loader';
 import {
   fetchPublicGatewayStatus,
   formatMoney,
@@ -415,7 +416,7 @@ function ConfirmationContent() {
 
 export default function BookingConfirmationPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-sm text-slate-500">Loading confirmation...</div>}>
+    <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-light-background"><HotelLoader label="Loading confirmation..." /></div>}>
       <ConfirmationContent />
     </Suspense>
   );
