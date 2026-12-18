@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
@@ -30,8 +30,10 @@ export default function RoomQrOrderingPage() {
   const params = useParams<{ roomNumber: string }>();
   const searchParams = useSearchParams();
   const roomNumber = params?.roomNumber || '204';
-  const stayIdParam = searchParams.get('stayId') || '';
+  const stayIdFromUrl = searchParams.get('stayId') || '';
 
+  const [stayIdInput, setStayIdInput] = useState(stayIdFromUrl);
+  const [needsStayIdPrompt, setNeedsStayIdPrompt] = useState(false);
   const [data, setData] = useState<RoomQrResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [qty, setQty] = useState<Record<string, number>>({});
@@ -41,32 +43,50 @@ export default function RoomQrOrderingPage() {
   const [submittedOrder, setSubmittedOrder] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    async function load() {
+  const verifyStay = useCallback(
+    async (codeToVerify: string) => {
+      const normalized = codeToVerify.trim().toUpperCase();
+      if (!normalized) return;
+      setLoading(true);
+      setNeedsStayIdPrompt(false);
       try {
-        const qs = stayIdParam ? `?stayId=${encodeURIComponent(stayIdParam)}` : '';
-        const res = await fetch(`${API_BASE}/public/qr/room/${encodeURIComponent(roomNumber)}${qs}`);
+        const res = await fetch(
+          `${API_BASE}/public/qr/room/${encodeURIComponent(roomNumber)}?stayId=${encodeURIComponent(normalized)}`,
+        );
         const json = (await res.json()) as RoomQrResponse;
-        if (active) setData(json);
-      } catch {
-        if (active) {
-          setData({
-            expired: true,
-            reason: 'ID Expired',
-            message: 'Unable to verify active stay. Please contact Reception.',
-            roomNumber,
-          });
+        setData(json);
+        if (!json.expired && typeof window !== 'undefined') {
+          window.sessionStorage.setItem(`hrms_room_stay_${roomNumber}`, normalized);
         }
+      } catch {
+        setData({
+          expired: true,
+          reason: 'ID Expired',
+          message: 'Unable to verify active stay. Please contact Reception.',
+          roomNumber,
+        });
       } finally {
-        if (active) setLoading(false);
+        setLoading(false);
       }
+    },
+    [roomNumber],
+  );
+
+  useEffect(() => {
+    const saved =
+      typeof window !== 'undefined'
+        ? window.sessionStorage.getItem(`hrms_room_stay_${roomNumber}`) || ''
+        : '';
+    const initialCode = stayIdFromUrl || saved;
+
+    if (initialCode) {
+      setStayIdInput(initialCode);
+      void verifyStay(initialCode);
+    } else {
+      setNeedsStayIdPrompt(true);
+      setLoading(false);
     }
-    load();
-    return () => {
-      active = false;
-    };
-  }, [roomNumber, stayIdParam]);
+  }, [roomNumber, stayIdFromUrl, verifyStay]);
 
   const items = data?.items ?? [];
   const totalCount = Object.values(qty).reduce((a, b) => a + b, 0);
@@ -119,7 +139,75 @@ export default function RoomQrOrderingPage() {
   if (loading) {
     return (
       <div className="min-h-screen bg-light-background flex items-center justify-center p-6">
-        <p className="font-mono text-sm text-light-on-surface-variant">Verifying Room {roomNumber} stay session…</p>
+        <p className="font-mono text-sm text-light-on-surface-variant">
+          Verifying Room {roomNumber} stay session…
+        </p>
+      </div>
+    );
+  }
+
+  // Printed Room QR Prompt: Ask guest for their Unique Stay ID from Reception
+  if (needsStayIdPrompt) {
+    return (
+      <div className="min-h-screen bg-light-background text-light-on-background flex flex-col justify-between max-w-md mx-auto border-x border-light-outline-variant">
+        <header className="px-4 py-4 border-b border-light-outline-variant bg-light-background/90 backdrop-blur-md flex items-center gap-2.5">
+          <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-primary text-light-on-primary">
+            <span className="material-symbols-outlined text-base">eco</span>
+          </span>
+          <div className="flex flex-col">
+            <span className="font-headline text-lg font-semibold">Room {roomNumber}</span>
+            <span className="font-mono text-xs text-light-on-surface-variant">
+              IN-ROOM DINING PORTAL
+            </span>
+          </div>
+        </header>
+
+        <main className="flex-1 flex items-center justify-center px-4 py-8">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void verifyStay(stayIdInput);
+            }}
+            className="w-full rounded-2xl bg-light-surface border border-light-outline-variant p-6 shadow-lg flex flex-col gap-4"
+          >
+            <div className="w-12 h-12 rounded-full bg-light-primary/10 text-light-primary flex items-center justify-center">
+              <span className="material-symbols-outlined text-2xl">key</span>
+            </div>
+            <div>
+              <h1 className="font-headline text-xl font-semibold text-light-on-surface">
+                Enter Your Unique Stay ID
+              </h1>
+              <p className="mt-1 text-xs text-light-on-surface-variant">
+                Please enter the Stay ID provided by Reception at check-in (e.g.{' '}
+                <span className="font-mono font-semibold">STY-4821</span>) to unlock Room{' '}
+                {roomNumber} dining.
+              </p>
+            </div>
+
+            <input
+              type="text"
+              required
+              placeholder="STY-XXXX"
+              value={stayIdInput}
+              onChange={(e) => setStayIdInput(e.target.value.toUpperCase())}
+              className="w-full rounded-xl border border-light-outline-variant bg-light-surface-container-low px-4 py-3 font-mono text-base uppercase tracking-wider focus:border-light-primary focus:outline-none"
+            />
+
+            <button
+              type="submit"
+              disabled={!stayIdInput.trim()}
+              className="w-full py-3 px-6 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold disabled:opacity-40"
+            >
+              Unlock Room {roomNumber} Menu
+            </button>
+          </form>
+        </main>
+
+        <footer className="px-4 py-4 text-center">
+          <span className="font-mono text-xs text-light-on-surface-variant">
+            CONFIRMED BY RECEPTION BEFORE KITCHEN PREPARES
+          </span>
+        </footer>
       </div>
     );
   }
@@ -127,7 +215,7 @@ export default function RoomQrOrderingPage() {
   // Expired State (Checked-out or invalid Unique Stay ID)
   if (data?.expired || !data?.booking) {
     return (
-      <div className="min-h-screen bg-light-background text-light-on-background flex flex-col justify-between">
+      <div className="min-h-screen bg-light-background text-light-on-background flex flex-col justify-between max-w-md mx-auto border-x border-light-outline-variant">
         <header className="px-4 py-4 border-b border-light-outline-variant bg-light-background/90 backdrop-blur-md flex items-center gap-2.5">
           <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-primary text-light-on-primary">
             <span className="material-symbols-outlined text-base">eco</span>
@@ -135,13 +223,13 @@ export default function RoomQrOrderingPage() {
           <div className="flex flex-col">
             <span className="font-headline text-lg font-semibold">Sylvana House</span>
             <span className="font-mono text-xs text-light-on-surface-variant">
-              Room {roomNumber} {stayIdParam ? `• ${stayIdParam}` : ''}
+              Room {roomNumber} {stayIdInput ? `• ${stayIdInput}` : ''}
             </span>
           </div>
         </header>
 
         <main className="flex-1 flex items-center justify-center px-4 py-8">
-          <article className="w-full max-w-md rounded-2xl bg-light-surface/90 backdrop-blur-md border border-light-outline-variant p-6 shadow-lg flex flex-col items-center text-center gap-4">
+          <article className="w-full rounded-2xl bg-light-surface/90 backdrop-blur-md border border-light-outline-variant p-6 shadow-lg flex flex-col items-center text-center gap-4">
             <div className="w-14 h-14 rounded-full bg-light-surface-container-low border border-light-outline-variant flex items-center justify-center text-light-tertiary">
               <span className="material-symbols-outlined text-2xl">lock</span>
             </div>
@@ -160,10 +248,17 @@ export default function RoomQrOrderingPage() {
             </div>
             <button
               type="button"
-              disabled
-              className="w-full py-3 px-6 rounded-full bg-light-surface-container text-light-on-surface-variant font-semibold text-sm cursor-not-allowed opacity-70"
+              onClick={() => {
+                if (typeof window !== 'undefined') {
+                  window.sessionStorage.removeItem(`hrms_room_stay_${roomNumber}`);
+                }
+                setStayIdInput('');
+                setData(null);
+                setNeedsStayIdPrompt(true);
+              }}
+              className="w-full py-2.5 px-6 rounded-full border border-light-outline-variant text-xs font-semibold hover:border-light-primary"
             >
-              Ordering Unavailable
+              Try Another Stay ID
             </button>
           </article>
         </main>

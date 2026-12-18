@@ -102,11 +102,16 @@ export class RestaurantService {
       };
     }
 
-    if (stayId && activeBooking.uniqueStayId && activeBooking.uniqueStayId !== stayId) {
+    const normalizedStayId = stayId?.trim().toUpperCase();
+    if (
+      normalizedStayId &&
+      activeBooking.uniqueStayId &&
+      activeBooking.uniqueStayId.toUpperCase() !== normalizedStayId
+    ) {
       return {
         expired: true,
         reason: 'ID Expired',
-        message: `Unique Stay ID ${stayId} is expired or invalid for Room ${room.roomNumber}.`,
+        message: `Unique Stay ID ${normalizedStayId} is expired or invalid for Room ${room.roomNumber}.`,
         roomNumber: room.roomNumber,
       };
     }
