@@ -13,6 +13,7 @@ import {
   BookingPaymentStatus,
   BookingSource,
   BookingStatus,
+  MealPeriod,
   Prisma,
   PropertyType,
   RoomOccupancyStatus,
@@ -180,6 +181,14 @@ export class PublicBookingsService {
       freeCountByType.set(r.roomTypeId, (freeCountByType.get(r.roomTypeId) ?? 0) + 1);
     }
 
+    const { mealPackages, mealSubtotalPerNightGuest, roomGstRate, foodGstRate } =
+      await this.resolveMealAndTaxConfig(property.id, query.meals);
+    const mealSubtotal = mealSubtotalPerNightGuest
+      .mul(totalGuests)
+      .mul(stay.nights)
+      .toDecimalPlaces(2);
+    const mealTax = mealSubtotal.mul(foodGstRate).div(100).toDecimalPlaces(2);
+
     const roomTypes = allActiveTypes.map((rt) => {
       const availableCount = freeCountByType.get(rt.id) ?? 0;
       const capacityForRequestedRooms = rt.maxOccupancy * query.rooms;
@@ -189,6 +198,12 @@ export class PublicBookingsService {
       const estimatedSubtotal = nightlyRate
         .mul(stay.nights)
         .mul(query.rooms)
+        .toDecimalPlaces(2);
+      const roomTax = estimatedSubtotal.mul(roomGstRate).div(100).toDecimalPlaces(2);
+      const estimatedTaxes = roomTax.add(mealTax).toDecimalPlaces(2);
+      const estimatedTotal = estimatedSubtotal
+        .add(mealSubtotal)
+        .add(estimatedTaxes)
         .toDecimalPlaces(2);
 
       return {
@@ -203,8 +218,16 @@ export class PublicBookingsService {
         meetsCapacity,
         isAvailable: meetsCapacity && meetsRoomCount,
         estimatedSubtotal: estimatedSubtotal.toFixed(2),
-        estimatedTaxes: '0.00',
-        estimatedTotal: estimatedSubtotal.toFixed(2),
+        estimatedMealSubtotal: mealSubtotal.toFixed(2),
+        selectedMeals: mealPackages.map((m) => ({
+          code: m.period,
+          name: m.name,
+          pricePerPersonDay: m.pricePerPersonDay.toFixed(2),
+        })),
+        roomGstRate: roomGstRate.toFixed(2),
+        foodGstRate: foodGstRate.toFixed(2),
+        estimatedTaxes: estimatedTaxes.toFixed(2),
+        estimatedTotal: estimatedTotal.toFixed(2),
       };
     });
 
@@ -410,10 +433,33 @@ export class PublicBookingsService {
           const now = new Date();
           const paymentExpiresAt = new Date(now.getTime() + holdMinutes * 60_000);
           const nightlyRate = roomType.baseRate.toDecimalPlaces(2);
-          const groupTotalAmount = nightlyRate
+          const roomSubtotal = nightlyRate
             .mul(stay.nights)
             .mul(dto.rooms)
             .toDecimalPlaces(2);
+
+          const { mealPackages, mealSubtotalPerNightGuest, roomGstRate, foodGstRate } =
+            await this.resolveMealAndTaxConfig(property.id, dto.meals, tx);
+          const mealSubtotal = mealSubtotalPerNightGuest
+            .mul(totalGuests)
+            .mul(stay.nights)
+            .toDecimalPlaces(2);
+          const roomTax = roomSubtotal.mul(roomGstRate).div(100).toDecimalPlaces(2);
+          const mealTax = mealSubtotal.mul(foodGstRate).div(100).toDecimalPlaces(2);
+          const groupTotalAmount = roomSubtotal
+            .add(mealSubtotal)
+            .add(roomTax)
+            .add(mealTax)
+            .toDecimalPlaces(2);
+
+          const mealNote =
+            mealPackages.length > 0
+              ? `Advance Meals: ${mealPackages.map((m) => m.name).join(', ')} (${totalGuests} guests × ${stay.nights} nights = ${mealSubtotal.toFixed(2)})`
+              : '';
+          const combinedSpecialRequests = [dto.specialRequests?.trim(), mealNote]
+            .filter(Boolean)
+            .join(' | ') || null;
+
           const groupReference = generateReference('GRP', stay.checkInDate);
 
           const group = await tx.bookingGroup.create({
@@ -459,7 +505,7 @@ export class PublicBookingsService {
                 adults: Math.max(1, roomAdults),
                 children: roomChildren,
                 nightlyRate,
-                specialRequests: dto.specialRequests?.trim() || null,
+                specialRequests: combinedSpecialRequests,
                 createdByUserId: null,
               },
             });
@@ -2110,5 +2156,59 @@ export class PublicBookingsService {
       email: dto.email,
       confirmationCode: dto.confirmationCode,
     });
+  }
+
+  private async resolveMealAndTaxConfig(
+    propertyId: string,
+    mealsCsv?: string,
+    db: Prisma.TransactionClient | PrismaService = this.prisma,
+  ) {
+    const setting = await db.propertySettings.findUnique({
+      where: { propertyId },
+      select: { roomGstPercent: true, foodGstPercent: true },
+    });
+    const roomGstRate = setting?.roomGstPercent ?? new Prisma.Decimal(18);
+    const foodGstRate = setting?.foodGstPercent ?? new Prisma.Decimal(5);
+
+    const validPeriods = (mealsCsv || '')
+      .split(',')
+      .map((s) => s.trim().toUpperCase())
+      .filter((s): s is MealPeriod =>
+        Object.values(MealPeriod).includes(s as MealPeriod),
+      );
+
+    if (validPeriods.length === 0) {
+      return {
+        mealPackages: [],
+        mealSubtotalPerNightGuest: new Prisma.Decimal(0),
+        roomGstRate,
+        foodGstRate,
+      };
+    }
+
+    const mealPackages = await db.mealPackage.findMany({
+      where: {
+        propertyId,
+        isActive: true,
+        period: { in: validPeriods },
+      },
+      select: {
+        period: true,
+        name: true,
+        pricePerPersonDay: true,
+      },
+    });
+
+    const mealSubtotalPerNightGuest = mealPackages.reduce(
+      (sum, pkg) => sum.add(pkg.pricePerPersonDay),
+      new Prisma.Decimal(0),
+    );
+
+    return {
+      mealPackages,
+      mealSubtotalPerNightGuest,
+      roomGstRate,
+      foodGstRate,
+    };
   }
 }

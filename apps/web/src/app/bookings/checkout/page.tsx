@@ -34,12 +34,13 @@ function CheckoutContent() {
   const adults = Math.max(1, Number(searchParams.get('adults') || '2') || 2);
   const children = Math.max(0, Number(searchParams.get('children') || '0') || 0);
   const rooms = Math.max(1, Number(searchParams.get('rooms') || '1') || 1);
+  const meals = searchParams.get('meals') || '';
 
   const [idempotencyKey, setIdempotencyKey] = useState(() => generateClientIdempotencyKey());
 
   useEffect(() => {
     setIdempotencyKey(generateClientIdempotencyKey());
-  }, [roomTypeId, propertyId, checkIn, checkOut, adults, children, rooms]);
+  }, [roomTypeId, propertyId, checkIn, checkOut, adults, children, rooms, meals]);
 
   const [availability, setAvailability] = useState<PublicAvailabilityResponse | null>(null);
   const [gatewayStatus, setGatewayStatus] = useState<PublicPaymentGatewayStatus | null>(null);
@@ -70,6 +71,7 @@ function CheckoutContent() {
         adults,
         children,
         rooms,
+        meals: meals || undefined,
       }),
       fetchPublicGatewayStatus(),
     ])
@@ -82,7 +84,7 @@ function CheckoutContent() {
         setLoadError(err instanceof Error ? err.message : 'Unable to prepare booking summary');
       })
       .finally(() => setLoading(false));
-  }, [roomTypeId, propertyId, checkIn, checkOut, adults, children, rooms]);
+  }, [roomTypeId, propertyId, checkIn, checkOut, adults, children, rooms, meals]);
 
   const selectedRoom = availability?.roomTypes[0] ?? null;
   const currency = availability?.property.currency || 'USD';
@@ -123,6 +125,7 @@ function CheckoutContent() {
         lastName: trimmedLast,
         email: trimmedEmail,
         phone: trimmedPhone,
+        ...(meals ? { meals } : {}),
         ...(specialRequests.trim() ? { specialRequests: specialRequests.trim() } : {}),
         idempotencyKey,
       });
@@ -382,8 +385,25 @@ function CheckoutContent() {
                       {formatMoney(selectedRoom.estimatedSubtotal, currency)}
                     </span>
                   </div>
+                  {selectedRoom.selectedMeals && selectedRoom.selectedMeals.length > 0 && (
+                    <div className="flex justify-between text-slate-600">
+                      <span className="pr-2">
+                        Meals ({selectedRoom.selectedMeals.map((m) => m.name).join(', ')}) ·{' '}
+                        {adults + children} guest(s) × {availability.search.nights} nt
+                      </span>
+                      <span className="font-semibold shrink-0">
+                        {formatMoney(selectedRoom.estimatedMealSubtotal || '0.00', currency)}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between text-xs text-slate-500">
-                    <span>Applicable taxes</span>
+                    <span>
+                      Dynamic GST ({Number(selectedRoom.roomGstRate || 18)}% Room
+                      {selectedRoom.selectedMeals && selectedRoom.selectedMeals.length > 0
+                        ? ` + ${Number(selectedRoom.foodGstRate || 5)}% Dining`
+                        : ''}
+                      )
+                    </span>
                     <span>{formatMoney(selectedRoom.estimatedTaxes, currency)}</span>
                   </div>
                   <div className="flex justify-between border-t border-stone-100 pt-2 font-bold text-slate-900">

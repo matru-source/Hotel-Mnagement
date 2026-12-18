@@ -58,6 +58,14 @@ export interface PublicAvailabilityRoomType {
   meetsCapacity: boolean;
   isAvailable: boolean;
   estimatedSubtotal: string;
+  estimatedMealSubtotal?: string;
+  selectedMeals?: Array<{
+    code: string;
+    name: string;
+    pricePerPersonDay: string;
+  }>;
+  roomGstRate?: string;
+  foodGstRate?: string;
   estimatedTaxes: string;
   estimatedTotal: string;
 }
@@ -282,6 +290,7 @@ export async function fetchPublicAvailability(input: {
   adults: number;
   children: number;
   rooms: number;
+  meals?: string;
 }): Promise<PublicAvailabilityResponse> {
   const params = new URLSearchParams({
     checkInDate: input.checkInDate,
@@ -292,6 +301,7 @@ export async function fetchPublicAvailability(input: {
   });
   if (input.propertyId) params.set('propertyId', input.propertyId);
   if (input.roomTypeId) params.set('roomTypeId', input.roomTypeId);
+  if (input.meals) params.set('meals', input.meals);
 
   const res = await fetch(`${API_BASE_URL}/public/availability?${params.toString()}`, {
     cache: 'no-store',
@@ -311,6 +321,7 @@ export async function createOnlineBookingGroup(input: {
   lastName: string;
   email: string;
   phone: string;
+  meals?: string;
   specialRequests?: string;
   idempotencyKey: string;
 }): Promise<CreateOnlineBookingResponse> {

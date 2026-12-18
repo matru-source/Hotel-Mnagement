@@ -46,6 +46,11 @@ export class PublicAvailabilityQueryDto {
   @Min(1)
   @Max(10)
   rooms = 1;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  meals?: string;
 }
 
 export class CreatePublicBookingDto {
@@ -98,6 +103,11 @@ export class CreatePublicBookingDto {
   @MinLength(6)
   @MaxLength(40)
   phone!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  meals?: string;
 
   @IsOptional()
   @IsString()
