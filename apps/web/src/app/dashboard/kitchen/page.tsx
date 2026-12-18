@@ -12,6 +12,7 @@ interface FoodOrderDto {
   status: string;
   subtotal: string | number;
   taxAmount: string | number;
+  serviceChargeAmount?: string | number;
   totalAmount: string | number;
   paymentMode: string;
   paymentStatus: string;
@@ -26,6 +27,8 @@ export default function KitchenDisplayAndBillingPage() {
   const [orders, setOrders] = useState<FoodOrderDto[]>([]);
   const [selectedBillOrder, setSelectedBillOrder] = useState<FoodOrderDto | null>(null);
   const [cancelReason, setCancelReason] = useState('');
+  const [cancelTicketId, setCancelTicketId] = useState<string | null>(null);
+  const [ticketCancelReason, setTicketCancelReason] = useState('');
   const [toast, setToast] = useState<string | null>(null);
 
   const loadOrders = useCallback(async () => {
@@ -50,38 +53,57 @@ export default function KitchenDisplayAndBillingPage() {
 
   useAutoRefresh(loadOrders, 15000, Boolean(selectedPropertyId));
 
-  async function updateStage(orderId: string, status: 'ACCEPTED' | 'PREPARING' | 'READY') {
+  async function updateStage(
+    orderId: string,
+    status: 'ACCEPTED' | 'PREPARING' | 'READY' | 'DELIVERED',
+  ) {
     if (!selectedPropertyId) return;
-    await apiFetch(
-      `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/kitchen-status`,
-      { method: 'PATCH', body: JSON.stringify({ status }) },
-    );
-    setToast(`Ticket updated to ${status}`);
-    loadOrders();
+    try {
+      await apiFetch(
+        `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/kitchen-status`,
+        { method: 'PATCH', body: JSON.stringify({ status }) },
+      );
+      setToast(`Ticket updated to ${status}`);
+      loadOrders();
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : 'Failed to update ticket status');
+    }
   }
 
   async function settleCounterBill(orderId: string, paymentMode: 'CASH' | 'ONLINE' | 'CARD' | 'UPI') {
     if (!selectedPropertyId) return;
-    const updated = await apiFetch<FoodOrderDto>(
-      `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/kitchen-bill`,
-      { method: 'POST', body: JSON.stringify({ paymentMode }) },
-    );
-    setSelectedBillOrder(updated);
-    setToast(`Bill settled via ${paymentMode}. Ready for thermal print.`);
-    loadOrders();
+    try {
+      const updated = await apiFetch<FoodOrderDto>(
+        `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/kitchen-bill`,
+        { method: 'POST', body: JSON.stringify({ paymentMode }) },
+      );
+      setSelectedBillOrder(updated);
+      setToast(`Bill settled via ${paymentMode}. Ready for thermal print.`);
+      loadOrders();
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : 'Failed to settle counter bill');
+    }
   }
 
-  async function requestCancel(orderId: string) {
-    if (!selectedPropertyId || !cancelReason.trim()) {
-      setToast('Enter a cancellation reason first.');
+  async function requestCancel(orderId: string, customReason?: string) {
+    const reasonToUse = (customReason ?? cancelReason).trim();
+    if (!selectedPropertyId || reasonToUse.length < 3) {
+      setToast('Enter a cancellation reason (at least 3 characters) first.');
       return;
     }
-    await apiFetch(
-      `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/cancel-request`,
-      { method: 'POST', body: JSON.stringify({ reason: cancelReason.trim() }) },
-    );
-    setCancelReason('');
-    setToast('Cancellation request sent to Super Admin.');
+    try {
+      await apiFetch(
+        `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/cancel-request`,
+        { method: 'POST', body: JSON.stringify({ reason: reasonToUse }) },
+      );
+      setCancelReason('');
+      setCancelTicketId(null);
+      setTicketCancelReason('');
+      setToast('Cancellation request sent to Super Admin.');
+      loadOrders();
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : 'Failed to request cancellation');
+    }
   }
 
   const kitchenTickets = orders.filter((o) =>
@@ -167,28 +189,78 @@ export default function KitchenDisplayAndBillingPage() {
                       )}
                     </div>
 
-                    <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-dark-outline-variant">
-                      <button
-                        type="button"
-                        onClick={() => updateStage(ticket.id, 'ACCEPTED')}
-                        className="py-1.5 rounded-lg bg-dark-surface-container text-xs font-semibold"
-                      >
-                        Accept
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => updateStage(ticket.id, 'PREPARING')}
-                        className="py-1.5 rounded-lg bg-dark-secondary text-dark-on-secondary text-xs font-semibold"
-                      >
-                        Preparing
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => updateStage(ticket.id, 'READY')}
-                        className="py-1.5 rounded-lg bg-dark-primary text-dark-on-primary text-xs font-semibold"
-                      >
-                        Ready
-                      </button>
+                    <div className="space-y-2 pt-2 border-t border-dark-outline-variant">
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => updateStage(ticket.id, 'ACCEPTED')}
+                          className="py-1.5 rounded-lg bg-dark-surface-container text-xs font-semibold"
+                        >
+                          Accept
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateStage(ticket.id, 'PREPARING')}
+                          className="py-1.5 rounded-lg bg-dark-secondary text-dark-on-secondary text-xs font-semibold"
+                        >
+                          Preparing
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateStage(ticket.id, 'READY')}
+                          className="py-1.5 rounded-lg bg-dark-primary text-dark-on-primary text-xs font-semibold"
+                        >
+                          Ready
+                        </button>
+                      </div>
+
+                      {ticket.status === 'READY' ? (
+                        <button
+                          type="button"
+                          onClick={() => updateStage(ticket.id, 'DELIVERED')}
+                          className="w-full py-1.5 rounded-lg border border-dark-primary/50 text-dark-primary text-xs font-semibold hover:bg-dark-primary/10"
+                        >
+                          Mark Delivered (Clear Ticket)
+                        </button>
+                      ) : cancelTicketId === ticket.id ? (
+                        <div className="flex gap-1.5">
+                          <input
+                            type="text"
+                            value={ticketCancelReason}
+                            onChange={(e) => setTicketCancelReason(e.target.value)}
+                            placeholder="Cancel reason..."
+                            className="flex-1 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant px-2.5 py-1 text-xs text-dark-on-surface"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => requestCancel(ticket.id, ticketCancelReason)}
+                            className="px-2.5 py-1 rounded-lg bg-error text-white text-xs font-semibold"
+                          >
+                            Send
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCancelTicketId(null);
+                              setTicketCancelReason('');
+                            }}
+                            className="px-2 py-1 rounded-lg border border-dark-outline-variant text-xs"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCancelTicketId(ticket.id);
+                            setTicketCancelReason('');
+                          }}
+                          className="w-full py-1 rounded-lg border border-error/40 text-error text-[11px] font-semibold hover:bg-error/10"
+                        >
+                          Request Cancel (Admin Approval)
+                        </button>
+                      )}
                     </div>
                   </article>
                 ))}
@@ -218,6 +290,12 @@ export default function KitchenDisplayAndBillingPage() {
                 </option>
               ))}
             </select>
+
+            {restaurantBills.length === 0 && (
+              <p className="rounded-xl bg-dark-surface-container-low border border-dark-outline-variant px-3 py-2.5 text-xs text-dark-on-surface-variant">
+                No restaurant table orders to bill yet. Room orders (such as ROOM 304) are billed at Reception Folios.
+              </p>
+            )}
 
             {selectedBillOrder && (
               <div className="space-y-4">
@@ -250,6 +328,12 @@ export default function KitchenDisplayAndBillingPage() {
                       <span>GST</span>
                       <span>₹{Number(selectedBillOrder.taxAmount).toFixed(2)}</span>
                     </div>
+                    {Number(selectedBillOrder.serviceChargeAmount || 0) > 0 && (
+                      <div className="flex justify-between">
+                        <span>Service Charge</span>
+                        <span>₹{Number(selectedBillOrder.serviceChargeAmount).toFixed(2)}</span>
+                      </div>
+                    )}
                     <div className="flex justify-between font-bold text-xs pt-1">
                       <span>TOTAL</span>
                       <span>₹{Number(selectedBillOrder.totalAmount).toFixed(2)}</span>
