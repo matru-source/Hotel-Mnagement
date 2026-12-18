@@ -1,8 +1,9 @@
 'use client';
 
-import React, { Suspense, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -18,6 +19,7 @@ import {
   fetchPublicGatewayStatus,
   formatMoney,
   initiateOnlineBookingPayment,
+  lookupOnlineBooking,
   OnlineBookingGroupSummary,
   PublicApiError,
   PublicPaymentGatewayStatus,
@@ -58,6 +60,29 @@ function ConfirmationContent() {
       // ignore invalid session payload
     }
   }, [refParam]);
+
+  const isPendingPayment = Boolean(
+    stored?.bookingGroup.bookings.some((b) => b.status === 'PENDING_PAYMENT'),
+  );
+
+  const refreshConfirmationStatus = useCallback(async () => {
+    const code = stored?.confirmationCode || manualCode.trim();
+    if (!stored || !code || !isPendingPayment) return;
+    try {
+      const latest = await lookupOnlineBooking({
+        bookingReference: stored.bookingGroup.groupReference,
+        email: stored.email,
+        confirmationCode: code,
+      });
+      setStored((prev) =>
+        prev ? { ...prev, bookingGroup: latest.bookingGroup } : prev,
+      );
+    } catch {
+      // ignore silent refresh errors
+    }
+  }, [stored, manualCode, isPendingPayment]);
+
+  useAutoRefresh(refreshConfirmationStatus, 15000, isPendingPayment);
 
   const handleInitiatePayment = async () => {
     const effectiveCode = stored?.confirmationCode || manualCode.trim();

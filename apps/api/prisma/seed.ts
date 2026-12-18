@@ -60,8 +60,8 @@ async function main() {
         name: propertyName,
         code: propertyCode,
         type: PropertyType.HOTEL_AND_RESTAURANT,
-        timezone: 'UTC',
-        currency: 'USD',
+        timezone: 'Asia/Kolkata',
+        currency: 'INR',
       },
     });
 

@@ -93,7 +93,7 @@ function RoomsCatalogContent() {
 
   const property = hotelMeta?.property ?? null;
   const organization = hotelMeta?.organization ?? null;
-  const currency = availability?.property.currency || property?.currency || 'USD';
+  const currency = availability?.property.currency || property?.currency || 'INR';
   const nights = calculateNightsBetween(checkIn, checkOut);
 
   const normalizedSearch = search.trim().toLowerCase();

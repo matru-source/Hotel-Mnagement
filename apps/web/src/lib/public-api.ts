@@ -191,20 +191,20 @@ async function parseJsonOrThrow<T>(res: Response, fallbackMsg: string): Promise<
   return (await res.json()) as T;
 }
 
-export function formatMoney(amount: string | number, currency: string): string {
+export function formatMoney(amount: string | number, _currency?: string): string {
   const num = typeof amount === 'number' ? amount : Number(amount);
   if (!Number.isFinite(num)) {
-    return `${currency} ${amount}`;
+    return `₹${amount}`;
   }
   try {
-    return new Intl.NumberFormat('en-US', {
+    return new Intl.NumberFormat('en-IN', {
       style: 'currency',
-      currency: currency || 'USD',
+      currency: 'INR',
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     }).format(num);
   } catch {
-    return `${currency} ${num.toFixed(2)}`;
+    return `₹${num.toFixed(2)}`;
   }
 }
 

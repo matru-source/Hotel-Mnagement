@@ -304,7 +304,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
       {/* Mobile Slide-Over Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-deep-forest text-light-on-primary transition-transform duration-200 lg:hidden ${
+        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-deep-forest text-light-on-primary transition-transform duration-200 lg:hidden print:hidden ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -312,12 +312,12 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       {/* Desktop Sticky Full-Height Sidebar */}
-      <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col bg-deep-forest text-light-on-primary border-r border-light-outline-variant">
+      <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col bg-deep-forest text-light-on-primary border-r border-light-outline-variant print:hidden">
         {sidebarContent}
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-4 border-b border-light-outline-variant bg-light-background/90 backdrop-blur-md px-6 py-3">
+        <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-4 border-b border-light-outline-variant bg-light-background/90 backdrop-blur-md px-6 py-3 print:hidden">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -356,7 +356,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="flex-1 p-6">{children}</main>
+        <main className="flex-1 p-6 print:p-0">{children}</main>
       </div>
     </div>
   );

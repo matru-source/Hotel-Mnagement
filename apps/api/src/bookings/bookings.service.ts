@@ -696,6 +696,21 @@ export class BookingsService {
         const night1Ref = buildRoomNightChargeReference(bookingId, night1Date);
         const nightlyRate = new Prisma.Decimal(booking.nightly_rate).toDecimalPlaces(2);
 
+        const bookingDetails = await tx.booking.findUnique({
+          where: { id: bookingId },
+          select: { specialRequests: true },
+        });
+        const mealMatch = bookingDetails?.specialRequests?.match(
+          /Advance Meals:\s*([^()]+)\(([^)]*?=\s*([\d.]+))\)/i,
+        );
+        const advanceMealAmount =
+          mealMatch && Number(mealMatch[3]) > 0
+            ? new Prisma.Decimal(mealMatch[3]).toDecimalPlaces(2)
+            : null;
+        const initialBalance = advanceMealAmount
+          ? nightlyRate.add(advanceMealAmount).toDecimalPlaces(2)
+          : nightlyRate;
+
         const folio = await tx.roomFolio.create({
           data: {
             organizationId,
@@ -704,8 +719,8 @@ export class BookingsService {
             guestId: booking.guest_id,
             folioNumber: generateReferenceCode('FOL', checkInStr),
             status: FolioStatus.OPEN,
-            currency: property.currency,
-            balanceSnapshot: nightlyRate,
+            currency: 'INR',
+            balanceSnapshot: initialBalance,
             openedAt: now,
           },
         });
@@ -726,6 +741,25 @@ export class BookingsService {
             postedAt: now,
           },
         });
+
+        if (advanceMealAmount && mealMatch) {
+          await tx.folioLineItem.create({
+            data: {
+              organizationId,
+              propertyId,
+              folioId: folio.id,
+              sourceType: FolioChargeSource.ADVANCE_MEAL,
+              sourceReferenceId: `ADV-MEAL:${bookingId}`,
+              serviceDate: toUtcDateOnly(night1Date),
+              description: `Advance Meals (${mealMatch[1].trim()})`,
+              quantity: 1,
+              unitAmount: advanceMealAmount,
+              totalAmount: advanceMealAmount,
+              postedByUserId: actorUserId,
+              postedAt: now,
+            },
+          });
+        }
 
         await tx.room.update({
           where: { id: room.id },
