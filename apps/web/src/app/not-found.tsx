@@ -51,21 +51,19 @@ export default function NotFoundPage() {
       ctx.globalCompositeOperation = 'source-over';
       ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, w, h);
 
-      // Tightly erase only the two bottom-right Gemini sparkle watermarks without touching the cat
-      ctx.globalCompositeOperation = 'destination-out';
-      const eraseStar = (cx: number, cy: number, r: number) => {
-        const g = ctx.createRadialGradient(cx, cy, r * 0.25, cx, cy, r);
-        g.addColorStop(0, 'rgba(0, 0, 0, 1)');
-        g.addColorStop(0.65, 'rgba(0, 0, 0, 0.9)');
-        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.fill();
-      };
-      eraseStar(w * 0.915, h * 0.84, w * 0.042);
-      eraseStar(w * 0.96, h * 0.92, w * 0.055);
-      ctx.globalCompositeOperation = 'source-over';
+      // Seamlessly clone-stamp clean matching paper from the top-right corner
+      // over the two bottom-right Gemini sparkle watermarks (no white hole or blur blob)
+      ctx.drawImage(
+        img,
+        img.naturalWidth * 0.84,
+        img.naturalHeight * 0.03,
+        img.naturalWidth * 0.14,
+        img.naturalHeight * 0.28,
+        w * 0.855,
+        h * 0.72,
+        w * 0.15,
+        h * 0.29,
+      );
     };
 
     // Ping-pong sequence (0..39..1) for seamless continuous motion with zero jump
