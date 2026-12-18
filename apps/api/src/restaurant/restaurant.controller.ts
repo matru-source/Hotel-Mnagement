@@ -8,6 +8,7 @@ import {
   CreateRoomQrOrderDto,
   CreateTableQrOrderDto,
   FoodCancelRequestDto,
+  GuestCancelOrderDto,
   KitchenCounterBillDto,
   ReceptionConfirmOrderDto,
   UpdateKitchenStatusDto,
@@ -47,6 +48,26 @@ export class RestaurantController {
   }
 
   @Public()
+  @Get('public/qr/room/:roomNumber/orders')
+  getRoomQrOrders(
+    @Param('roomNumber') roomNumber: string,
+    @Query('stayId') stayId?: string,
+    @Query('propertyId') propertyId?: string,
+  ) {
+    return this.restaurantService.getRoomQrOrders(roomNumber, stayId, propertyId);
+  }
+
+  @Public()
+  @Post('public/qr/room/:roomNumber/orders/:orderId/cancel-request')
+  requestRoomQrCancellation(
+    @Param('roomNumber') roomNumber: string,
+    @Param('orderId') orderId: string,
+    @Body() body: GuestCancelOrderDto,
+  ) {
+    return this.restaurantService.requestRoomQrCancellation(roomNumber, orderId, body);
+  }
+
+  @Public()
   @Get('public/qr/table/:tableNumber')
   validateTableQr(
     @Param('tableNumber') tableNumber: string,
@@ -62,6 +83,26 @@ export class RestaurantController {
     @Body() body: CreateTableQrOrderDto,
   ) {
     return this.restaurantService.createTableQrOrder(tableNumber, body);
+  }
+
+  @Public()
+  @Get('public/qr/table/:tableNumber/orders')
+  getTableQrOrders(
+    @Param('tableNumber') tableNumber: string,
+    @Query('orderIds') orderIds?: string,
+    @Query('propertyId') propertyId?: string,
+  ) {
+    return this.restaurantService.getTableQrOrders(tableNumber, orderIds, propertyId);
+  }
+
+  @Public()
+  @Post('public/qr/table/:tableNumber/orders/:orderId/cancel-request')
+  requestTableQrCancellation(
+    @Param('tableNumber') tableNumber: string,
+    @Param('orderId') orderId: string,
+    @Body() body: GuestCancelOrderDto,
+  ) {
+    return this.restaurantService.requestTableQrCancellation(tableNumber, orderId, body);
   }
 
   @Get('properties/:propertyId/restaurant/orders')

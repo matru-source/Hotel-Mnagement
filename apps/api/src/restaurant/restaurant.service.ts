@@ -311,6 +311,171 @@ export class RestaurantService {
     return order;
   }
 
+  async getRoomQrOrders(roomNumber: string, stayId?: string, propertyId?: string) {
+    const validation = await this.validateRoomQr(roomNumber, stayId, propertyId);
+    if (validation.expired || !('booking' in validation) || !validation.booking) {
+      return {
+        expired: true,
+        contactPhone: null,
+        orders: [],
+      };
+    }
+
+    const orders = await this.prisma.foodOrder.findMany({
+      where: {
+        propertyId: validation.property.id,
+        bookingId: validation.booking.id,
+      },
+      include: {
+        items: true,
+        cancellationRequests: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return {
+      expired: false,
+      contactPhone: validation.property.phone || null,
+      orders,
+    };
+  }
+
+  async getTableQrOrders(tableNumber: string, orderIdsCsv?: string, propertyId?: string) {
+    const { table, property } = await this.validateTableQr(tableNumber, propertyId);
+    const ids = (orderIdsCsv || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => /^[0-9a-fA-F-]{36}$/.test(s));
+
+    if (ids.length === 0) {
+      return {
+        contactPhone: property.phone || null,
+        orders: [],
+      };
+    }
+
+    const orders = await this.prisma.foodOrder.findMany({
+      where: {
+        propertyId: property.id,
+        tableId: table.id,
+        id: { in: ids },
+      },
+      include: {
+        items: true,
+        cancellationRequests: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return {
+      contactPhone: property.phone || null,
+      orders,
+    };
+  }
+
+  async requestRoomQrCancellation(
+    roomNumber: string,
+    orderId: string,
+    dto: { reason: string; stayId?: string; propertyId?: string },
+  ) {
+    const validation = await this.validateRoomQr(roomNumber, dto.stayId, dto.propertyId);
+    if (validation.expired || !('booking' in validation) || !validation.booking) {
+      throw new ConflictException('ID Expired: Your stay has ended. Please contact Reception.');
+    }
+
+    const order = await this.prisma.foodOrder.findFirst({
+      where: {
+        id: orderId,
+        propertyId: validation.property.id,
+        bookingId: validation.booking.id,
+      },
+    });
+    if (!order) {
+      throw new NotFoundException('Order not found for this stay');
+    }
+
+    return this.createGuestCancellationRequest(validation.property, order, dto.reason);
+  }
+
+  async requestTableQrCancellation(
+    tableNumber: string,
+    orderId: string,
+    dto: { reason: string; propertyId?: string },
+  ) {
+    const { table, property } = await this.validateTableQr(tableNumber, dto.propertyId);
+    const order = await this.prisma.foodOrder.findFirst({
+      where: {
+        id: orderId,
+        propertyId: property.id,
+        tableId: table.id,
+      },
+    });
+    if (!order) {
+      throw new NotFoundException('Order not found for this table');
+    }
+
+    return this.createGuestCancellationRequest(property, order, dto.reason);
+  }
+
+  private async createGuestCancellationRequest(
+    property: { id: string; organizationId: string },
+    order: { id: string; status: FoodOrderStatus },
+    reason: string,
+  ) {
+    if (!reason || reason.trim().length < 3) {
+      throw new BadRequestException('Please enter a brief cancellation reason (at least 3 characters).');
+    }
+
+    if (
+      order.status === FoodOrderStatus.READY ||
+      order.status === FoodOrderStatus.DELIVERED ||
+      order.status === FoodOrderStatus.CANCELLED ||
+      order.status === FoodOrderStatus.REJECTED
+    ) {
+      throw new BadRequestException(
+        'Food is already prepared or order is closed — cancellation is not allowed.',
+      );
+    }
+
+    const existingPending = await this.prisma.foodCancellationRequest.findFirst({
+      where: { foodOrderId: order.id, status: 'PENDING' },
+    });
+    if (existingPending) {
+      throw new ConflictException('A cancellation request is already pending Kitchen/Admin approval.');
+    }
+
+    const systemActor = await this.prisma.user.findFirst({
+      where: { organizationId: property.organizationId, isActive: true },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true },
+    });
+    if (!systemActor) {
+      throw new ConflictException('Unable to submit cancellation request right now. Please contact Reception.');
+    }
+
+    const created = await this.prisma.foodCancellationRequest.create({
+      data: {
+        organizationId: property.organizationId,
+        propertyId: property.id,
+        foodOrderId: order.id,
+        reason: `[Guest Request] ${reason.trim()}`,
+        requestedByUserId: systemActor.id,
+      },
+    });
+
+    this.realtime.emitToProperty(property.id, 'food_order:updated', {
+      orderId: order.id,
+    });
+
+    return created;
+  }
+
   async listOrders(
     propertyId: string,
     filters?: { status?: string; source?: string; roomId?: string },

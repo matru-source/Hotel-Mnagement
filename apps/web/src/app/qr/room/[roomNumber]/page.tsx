@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
+import { GuestOrderDto, GuestOrderStatusList } from '@/components/guest-order-status-list';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
@@ -43,6 +44,36 @@ export default function RoomQrOrderingPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submittedOrder, setSubmittedOrder] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'menu' | 'orders'>('menu');
+  const [orders, setOrders] = useState<GuestOrderDto[]>([]);
+  const [contactPhone, setContactPhone] = useState<string | null>(null);
+
+  const loadRoomOrders = useCallback(
+    async (stayCode: string) => {
+      const normalized = stayCode.trim().toUpperCase();
+      if (!normalized) return;
+      try {
+        const res = await fetch(
+          `${API_BASE}/public/qr/room/${encodeURIComponent(roomNumber)}/orders?stayId=${encodeURIComponent(normalized)}`,
+        );
+        if (!res.ok) return;
+        const json = (await res.json()) as {
+          expired?: boolean;
+          contactPhone?: string | null;
+          orders?: GuestOrderDto[];
+        };
+        if (json.expired) {
+          setData((prev) => (prev ? { ...prev, expired: true } : prev));
+          return;
+        }
+        setOrders(json.orders || []);
+        setContactPhone(json.contactPhone || null);
+      } catch {
+        // ignore silent background errors
+      }
+    },
+    [roomNumber],
+  );
 
   const verifyStay = useCallback(
     async (codeToVerify: string, silent = false) => {
@@ -60,6 +91,7 @@ export default function RoomQrOrderingPage() {
         setData(json);
         if (!json.expired && typeof window !== 'undefined') {
           window.sessionStorage.setItem(`hrms_room_stay_${roomNumber}`, normalized);
+          void loadRoomOrders(normalized);
         }
       } catch {
         if (!silent) {
@@ -94,7 +126,10 @@ export default function RoomQrOrderingPage() {
   }, [roomNumber, stayIdFromUrl, verifyStay]);
 
   useAutoRefresh(
-    () => verifyStay(stayIdInput, true),
+    () => {
+      void verifyStay(stayIdInput, true);
+      void loadRoomOrders(stayIdInput);
+    },
     15000,
     Boolean(!needsStayIdPrompt && stayIdInput.trim() && !data?.expired),
   );
@@ -140,6 +175,8 @@ export default function RoomQrOrderingPage() {
       setSubmittedOrder(created.orderNumber);
       setQty({});
       setGuestNotes('');
+      setActiveTab('orders');
+      void loadRoomOrders(data.booking.uniqueStayId);
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : 'Order failed');
     } finally {
@@ -311,15 +348,36 @@ export default function RoomQrOrderingPage() {
             Confirmed by Reception before Kitchen prepares.
           </p>
         </div>
+
+        {/* Menu / My Orders Tabs */}
+        <div className="grid grid-cols-2 gap-1.5 rounded-full bg-light-surface border border-light-outline-variant p-1">
+          <button
+            type="button"
+            onClick={() => setActiveTab('menu')}
+            className={`py-1.5 rounded-full text-xs font-semibold transition-colors ${
+              activeTab === 'menu'
+                ? 'bg-light-primary text-light-on-primary'
+                : 'text-light-on-surface-variant'
+            }`}
+          >
+            Menu
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('orders')}
+            className={`py-1.5 rounded-full text-xs font-semibold transition-colors ${
+              activeTab === 'orders'
+                ? 'bg-light-primary text-light-on-primary'
+                : 'text-light-on-surface-variant'
+            }`}
+          >
+            My Orders ({orders.length})
+          </button>
+        </div>
       </header>
 
-      {/* Menu */}
+      {/* Menu or Live Order Status */}
       <main className="flex-1 px-4 py-5 flex flex-col gap-4">
-        <div className="flex items-baseline justify-between">
-          <h2 className="font-headline text-xl font-semibold">In-Room Dining</h2>
-          <span className="font-mono text-xs text-light-on-surface-variant">25–35 MIN</span>
-        </div>
-
         {submittedOrder && (
           <div className="rounded-xl bg-success text-white px-4 py-3 text-sm flex items-center gap-2">
             <span className="material-symbols-outlined text-base">check_circle</span>
@@ -335,6 +393,38 @@ export default function RoomQrOrderingPage() {
             {errorMsg}
           </div>
         )}
+
+        {activeTab === 'orders' ? (
+          <GuestOrderStatusList
+            orders={orders}
+            contactPhone={contactPhone}
+            contactLabel="Reception"
+            onBackToMenu={() => setActiveTab('menu')}
+            onRequestCancel={async (orderId, reason) => {
+              const res = await fetch(
+                `${API_BASE}/public/qr/room/${encodeURIComponent(roomNumber)}/orders/${orderId}/cancel-request`,
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    stayId: data.booking?.uniqueStayId || stayIdInput,
+                    reason,
+                  }),
+                },
+              );
+              if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                throw new Error(err.message || 'Unable to request cancellation');
+              }
+              await loadRoomOrders(data.booking?.uniqueStayId || stayIdInput);
+            }}
+          />
+        ) : (
+          <>
+            <div className="flex items-baseline justify-between">
+              <h2 className="font-headline text-xl font-semibold">In-Room Dining</h2>
+              <span className="font-mono text-xs text-light-on-surface-variant">25–35 MIN</span>
+            </div>
 
         <div className="flex flex-col gap-3">
           {items.map((item) => {
@@ -419,9 +509,12 @@ export default function RoomQrOrderingPage() {
             className="w-full rounded-xl bg-light-surface border border-light-outline-variant px-3 py-2 text-xs focus:border-light-primary focus:outline-none"
           />
         </label>
+          </>
+        )}
       </main>
 
-      {/* Sticky Bottom Checkout Dock */}
+      {/* Sticky Bottom Checkout Dock (only on Menu tab) */}
+      {activeTab === 'menu' && (
       <footer className="sticky bottom-0 z-30 bg-light-surface/95 backdrop-blur-md border-t border-light-outline-variant px-4 py-3 flex flex-col gap-2.5 shadow-lg">
         <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-light-surface-container-low border border-light-outline-variant">
           <button
@@ -467,6 +560,7 @@ export default function RoomQrOrderingPage() {
           </button>
         </div>
       </footer>
+      )}
     </div>
   );
 }

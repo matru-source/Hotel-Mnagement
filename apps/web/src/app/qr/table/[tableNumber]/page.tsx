@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
+import { GuestOrderDto, GuestOrderStatusList } from '@/components/guest-order-status-list';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
@@ -31,6 +32,40 @@ export default function TableQrOrderingPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submittedOrder, setSubmittedOrder] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'menu' | 'orders'>('menu');
+  const [orders, setOrders] = useState<GuestOrderDto[]>([]);
+  const [contactPhone, setContactPhone] = useState<string | null>(null);
+
+  const loadTableOrders = useCallback(
+    async (explicitIds?: string[]) => {
+      if (typeof window === 'undefined') return;
+      const storageKey = `hrms_table_orders_${tableNumber}`;
+      let ids = explicitIds;
+      if (!ids) {
+        try {
+          ids = JSON.parse(window.sessionStorage.getItem(storageKey) || '[]') as string[];
+        } catch {
+          ids = [];
+        }
+      }
+      if (!ids || ids.length === 0) return;
+      try {
+        const res = await fetch(
+          `${API_BASE}/public/qr/table/${encodeURIComponent(tableNumber)}/orders?orderIds=${encodeURIComponent(ids.join(','))}`,
+        );
+        if (!res.ok) return;
+        const json = (await res.json()) as {
+          contactPhone?: string | null;
+          orders?: GuestOrderDto[];
+        };
+        setOrders(json.orders || []);
+        setContactPhone(json.contactPhone || null);
+      } catch {
+        // ignore silent background errors
+      }
+    },
+    [tableNumber],
+  );
 
   const loadTableMenu = useCallback(
     async (silent = false) => {
@@ -52,9 +87,13 @@ export default function TableQrOrderingPage() {
 
   useEffect(() => {
     void loadTableMenu();
-  }, [loadTableMenu]);
+    void loadTableOrders();
+  }, [loadTableMenu, loadTableOrders]);
 
-  useAutoRefresh(() => loadTableMenu(true), 15000);
+  useAutoRefresh(() => {
+    void loadTableMenu(true);
+    void loadTableOrders();
+  }, 15000);
 
   const items = data?.items ?? [];
   const totalCount = Object.values(qty).reduce((a, b) => a + b, 0);
@@ -95,6 +134,19 @@ export default function TableQrOrderingPage() {
       setSubmittedOrder(created.orderNumber);
       setQty({});
       setGuestNotes('');
+      if (typeof window !== 'undefined' && created.id) {
+        const storageKey = `hrms_table_orders_${tableNumber}`;
+        let prevIds: string[] = [];
+        try {
+          prevIds = JSON.parse(window.sessionStorage.getItem(storageKey) || '[]') as string[];
+        } catch {
+          prevIds = [];
+        }
+        const nextIds = [created.id, ...prevIds.filter((id) => id !== created.id)];
+        window.sessionStorage.setItem(storageKey, JSON.stringify(nextIds));
+        void loadTableOrders(nextIds);
+      }
+      setActiveTab('orders');
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : 'Order failed');
     } finally {
@@ -137,14 +189,35 @@ export default function TableQrOrderingPage() {
             Your Waiter will verify &amp; confirm this order with you.
           </span>
         </div>
+
+        {/* Menu / My Orders Tabs */}
+        <div className="grid grid-cols-2 gap-1.5 rounded-full bg-light-surface border border-light-outline-variant p-1">
+          <button
+            type="button"
+            onClick={() => setActiveTab('menu')}
+            className={`py-1.5 rounded-full text-xs font-semibold transition-colors ${
+              activeTab === 'menu'
+                ? 'bg-light-primary text-light-on-primary'
+                : 'text-light-on-surface-variant'
+            }`}
+          >
+            Menu
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('orders')}
+            className={`py-1.5 rounded-full text-xs font-semibold transition-colors ${
+              activeTab === 'orders'
+                ? 'bg-light-primary text-light-on-primary'
+                : 'text-light-on-surface-variant'
+            }`}
+          >
+            My Orders ({orders.length})
+          </button>
+        </div>
       </header>
 
       <main className="flex-1 px-4 py-5 flex flex-col gap-4">
-        <div className="flex items-baseline justify-between">
-          <h2 className="font-headline text-xl font-semibold">Evening Tasting Menu</h2>
-          <span className="font-mono text-xs text-light-on-surface-variant">DINNER SERVICE</span>
-        </div>
-
         {submittedOrder && (
           <div className="rounded-xl bg-success text-white px-4 py-3 text-sm flex items-center gap-2">
             <span className="material-symbols-outlined text-base">check_circle</span>
@@ -160,6 +233,35 @@ export default function TableQrOrderingPage() {
             {errorMsg}
           </div>
         )}
+
+        {activeTab === 'orders' ? (
+          <GuestOrderStatusList
+            orders={orders}
+            contactPhone={contactPhone}
+            contactLabel="Restaurant"
+            onBackToMenu={() => setActiveTab('menu')}
+            onRequestCancel={async (orderId, reason) => {
+              const res = await fetch(
+                `${API_BASE}/public/qr/table/${encodeURIComponent(tableNumber)}/orders/${orderId}/cancel-request`,
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ reason }),
+                },
+              );
+              if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                throw new Error(err.message || 'Unable to request cancellation');
+              }
+              await loadTableOrders();
+            }}
+          />
+        ) : (
+          <>
+            <div className="flex items-baseline justify-between">
+              <h2 className="font-headline text-xl font-semibold">Evening Tasting Menu</h2>
+              <span className="font-mono text-xs text-light-on-surface-variant">DINNER SERVICE</span>
+            </div>
 
         <div className="flex flex-col gap-3">
           {items.map((item) => {
@@ -244,8 +346,11 @@ export default function TableQrOrderingPage() {
             className="w-full rounded-xl bg-light-surface border border-light-outline-variant px-3 py-2 text-xs focus:border-light-primary focus:outline-none"
           />
         </label>
+          </>
+        )}
       </main>
 
+      {activeTab === 'menu' && (
       <footer className="sticky bottom-0 z-30 bg-light-surface/95 backdrop-blur-md border-t border-light-outline-variant px-4 py-3 shadow-lg">
         <div className="flex items-center justify-between gap-3">
           <div className="flex flex-col">
@@ -266,6 +371,7 @@ export default function TableQrOrderingPage() {
           </button>
         </div>
       </footer>
+      )}
     </div>
   );
 }

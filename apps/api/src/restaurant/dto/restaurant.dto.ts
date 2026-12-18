@@ -148,3 +148,16 @@ export class UpdateMealPackageDto {
   @IsString()
   servingWindow?: string;
 }
+
+export class GuestCancelOrderDto {
+  @IsString()
+  reason!: string;
+
+  @IsOptional()
+  @IsString()
+  stayId?: string;
+
+  @IsOptional()
+  @IsString()
+  propertyId?: string;
+}
