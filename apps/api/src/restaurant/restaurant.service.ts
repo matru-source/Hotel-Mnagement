@@ -175,8 +175,6 @@ export class RestaurantService {
       const lineTotal = m.price.mul(qty);
       subtotal = subtotal.add(lineTotal);
       return {
-        organizationId: property.organizationId,
-        propertyId: property.id,
         menuItemId: m.id,
         itemName: m.name,
         quantity: qty,
@@ -196,7 +194,7 @@ export class RestaurantService {
       data: {
         organizationId: property.organizationId,
         propertyId: property.id,
-        orderNumber: `ORD-${Date.now().toString().slice(-6)}`,
+        orderNumber: `ORD-${Date.now().toString().slice(-6)}-${Math.floor(10 + Math.random() * 90)}`,
         source: FoodOrderSource.ROOM_QR,
         status: FoodOrderStatus.PENDING_RECEPTION,
         roomId: validation.room.id,
@@ -271,8 +269,6 @@ export class RestaurantService {
       const lineTotal = m.price.mul(qty);
       subtotal = subtotal.add(lineTotal);
       return {
-        organizationId: property.organizationId,
-        propertyId: property.id,
         menuItemId: m.id,
         itemName: m.name,
         quantity: qty,
@@ -290,7 +286,7 @@ export class RestaurantService {
       data: {
         organizationId: property.organizationId,
         propertyId: property.id,
-        orderNumber: `ORD-${Date.now().toString().slice(-6)}`,
+        orderNumber: `ORD-${Date.now().toString().slice(-6)}-${Math.floor(10 + Math.random() * 90)}`,
         source: FoodOrderSource.TABLE_QR,
         status: FoodOrderStatus.PENDING_WAITER,
         tableId: table.id,
@@ -514,8 +510,6 @@ export class RestaurantService {
       const lineTotal = m.price.mul(qty);
       subtotal = subtotal.add(lineTotal);
       return {
-        organizationId: user.organizationId,
-        propertyId,
         menuItemId: m.id,
         itemName: m.name,
         quantity: qty,
@@ -533,7 +527,7 @@ export class RestaurantService {
       data: {
         organizationId: user.organizationId,
         propertyId,
-        orderNumber: `ORD-${Date.now().toString().slice(-6)}`,
+        orderNumber: `ORD-${Date.now().toString().slice(-6)}-${Math.floor(10 + Math.random() * 90)}`,
         source: FoodOrderSource.WAITER_DIRECT,
         status: FoodOrderStatus.SENT_TO_KITCHEN,
         tableId: table.id,
