@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 
 const TOTAL_FRAMES = 40;
-const FRAME_MS = 85;
+const FPS = 22;
+const FRAME_DURATION = 1000 / FPS;
 
 function frameSrc(index: number) {
   return `/404-frames/ezgif-frame-${String(index + 1).padStart(3, '0')}.jpg`;
@@ -18,21 +19,98 @@ const BELL_QUIPS = [
 ];
 
 export default function NotFoundPage() {
-  const [frameIndex, setFrameIndex] = useState(0);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [quipIndex, setQuipIndex] = useState<number | null>(null);
 
   useEffect(() => {
-    // Preload all 40 frames so playback is silky-smooth with zero flicker
+    let cancelled = false;
+    let rafId = 0;
+    const loadedImages: HTMLImageElement[] = new Array(TOTAL_FRAMES);
+    let readyCount = 0;
+
+    const drawFrame = (img: HTMLImageElement) => {
+      const canvas = canvasRef.current;
+      if (!canvas || !img.complete || img.naturalWidth === 0) return;
+      if (canvas.width !== img.naturalWidth || canvas.height !== img.naturalHeight) {
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+      }
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const w = canvas.width;
+      const h = canvas.height;
+
+      // Slight 2% edge crop to remove outer border artifacts
+      const cropX = w * 0.02;
+      const cropY = h * 0.02;
+      const cropW = w * 0.96;
+      const cropH = h * 0.96;
+
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, w, h);
+
+      // Softly paint out the two Gemini sparkle watermarks in the bottom-right corner
+      const patchX = w * 0.87;
+      const patchY = h * 0.77;
+      const grad = ctx.createRadialGradient(
+        w * 0.93,
+        h * 0.88,
+        w * 0.02,
+        w * 0.92,
+        h * 0.87,
+        w * 0.12,
+      );
+      grad.addColorStop(0, 'rgba(250, 248, 244, 1)');
+      grad.addColorStop(0.65, 'rgba(250, 248, 244, 0.95)');
+      grad.addColorStop(1, 'rgba(250, 248, 244, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(patchX - w * 0.08, patchY - h * 0.08, w * 0.25, h * 0.35);
+    };
+
+    // Ping-pong sequence (0..39..1) for seamless continuous motion with zero jump
+    const sequence: number[] = [];
+    for (let i = 0; i < TOTAL_FRAMES; i++) sequence.push(i);
+    for (let i = TOTAL_FRAMES - 2; i >= 1; i--) sequence.push(i);
+
+    let seqPos = 0;
+    let lastTime = 0;
+
+    const animate = (now: number) => {
+      if (cancelled) return;
+      if (now - lastTime >= FRAME_DURATION) {
+        lastTime = now;
+        const idx = sequence[seqPos];
+        const img = loadedImages[idx];
+        if (img && img.complete && img.naturalWidth > 0) {
+          drawFrame(img);
+        }
+        seqPos = (seqPos + 1) % sequence.length;
+      }
+      rafId = window.requestAnimationFrame(animate);
+    };
+
     for (let i = 0; i < TOTAL_FRAMES; i++) {
       const img = new window.Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        readyCount += 1;
+        if (i === 0 && !cancelled) {
+          drawFrame(img);
+        }
+        if (readyCount === TOTAL_FRAMES && !cancelled) {
+          lastTime = performance.now();
+          rafId = window.requestAnimationFrame(animate);
+        }
+      };
       img.src = frameSrc(i);
+      loadedImages[i] = img;
     }
 
-    const timer = window.setInterval(() => {
-      setFrameIndex((prev) => (prev + 1) % TOTAL_FRAMES);
-    }, FRAME_MS);
-
-    return () => window.clearInterval(timer);
+    return () => {
+      cancelled = true;
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
   }, []);
 
   function ringBell() {
@@ -48,10 +126,10 @@ export default function NotFoundPage() {
 
       <main className="nf-main">
         <div className="stage-wrapper" onClick={ringBell} title="Click to ring the concierge bell!">
-          <img
-            src={frameSrc(frameIndex)}
-            alt="Animated hotel chef and bellhop uncovering a 404 pastry"
+          <canvas
+            ref={canvasRef}
             className="base-artwork"
+            aria-label="Animated hotel chef and bellhop uncovering a 404 pastry"
           />
         </div>
 
@@ -154,9 +232,21 @@ export default function NotFoundPage() {
         .base-artwork {
           width: 100%;
           height: 100%;
-          object-fit: contain;
           display: block;
           mix-blend-mode: multiply;
+          filter: brightness(1.16) contrast(1.06);
+          -webkit-mask-image: radial-gradient(
+            ellipse 76% 74% at 50% 50%,
+            #000 54%,
+            rgba(0, 0, 0, 0.5) 74%,
+            transparent 97%
+          );
+          mask-image: radial-gradient(
+            ellipse 76% 74% at 50% 50%,
+            #000 54%,
+            rgba(0, 0, 0, 0.5) 74%,
+            transparent 97%
+          );
         }
 
         .eyebrow {
