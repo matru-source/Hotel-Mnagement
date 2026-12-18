@@ -17,14 +17,24 @@ interface FoodOrderDto {
   paymentMode: string;
   paymentStatus: string;
   guestNotes?: string | null;
+  createdAt?: string;
   room?: { roomNumber: string } | null;
   table?: { tableNumber: string } | null;
   items: Array<{ id: string; itemName: string; quantity: number; totalPrice: string | number }>;
 }
 
+function getElapsedMinutes(createdAt?: string): number | null {
+  if (!createdAt) return null;
+  const diff = Date.now() - new Date(createdAt).getTime();
+  if (!Number.isFinite(diff) || diff < 0) return 0;
+  return Math.floor(diff / 60000);
+}
+
 export default function KitchenDisplayAndBillingPage() {
   const { selectedPropertyId } = useAuth();
   const [orders, setOrders] = useState<FoodOrderDto[]>([]);
+  const [mainTab, setMainTab] = useState<'kds' | 'billing'>('kds');
+  const [ticketFilter, setTicketFilter] = useState<'ALL' | 'ROOM' | 'TABLE'>('ALL');
   const [selectedBillOrder, setSelectedBillOrder] = useState<FoodOrderDto | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelTicketId, setCancelTicketId] = useState<string | null>(null);
@@ -38,14 +48,34 @@ export default function KitchenDisplayAndBillingPage() {
         `/properties/${selectedPropertyId}/restaurant/orders`,
       );
       setOrders(res);
-      if (!selectedBillOrder) {
-        const firstRest = res.find((o) => o.source !== 'ROOM_QR' && o.status !== 'CANCELLED');
-        if (firstRest) setSelectedBillOrder(firstRest);
-      }
+      setSelectedBillOrder((prev) => {
+        if (prev) {
+          const updated = res.find((o) => o.id === prev.id);
+          if (updated) return updated;
+        }
+        return (
+          res.find(
+            (o) =>
+              o.source !== 'ROOM_QR' &&
+              o.status !== 'PENDING_WAITER' &&
+              o.status !== 'CANCELLED' &&
+              o.status !== 'REJECTED' &&
+              o.paymentStatus !== 'PAID',
+          ) ||
+          res.find(
+            (o) =>
+              o.source !== 'ROOM_QR' &&
+              o.status !== 'PENDING_WAITER' &&
+              o.status !== 'CANCELLED' &&
+              o.status !== 'REJECTED',
+          ) ||
+          null
+        );
+      });
     } catch {
-      // ignore
+      // ignore silent background errors
     }
-  }, [selectedPropertyId, selectedBillOrder]);
+  }, [selectedPropertyId]);
 
   useEffect(() => {
     loadOrders();
@@ -70,7 +100,10 @@ export default function KitchenDisplayAndBillingPage() {
     }
   }
 
-  async function settleCounterBill(orderId: string, paymentMode: 'CASH' | 'ONLINE' | 'CARD' | 'UPI') {
+  async function settleCounterBill(
+    orderId: string,
+    paymentMode: 'CASH' | 'ONLINE' | 'CARD' | 'UPI',
+  ) {
     if (!selectedPropertyId) return;
     try {
       const updated = await apiFetch<FoodOrderDto>(
@@ -109,73 +142,200 @@ export default function KitchenDisplayAndBillingPage() {
   const kitchenTickets = orders.filter((o) =>
     ['SENT_TO_KITCHEN', 'ACCEPTED', 'PREPARING', 'READY'].includes(o.status),
   );
-  const restaurantBills = orders.filter(
-    (o) => o.source !== 'ROOM_QR' && o.status !== 'PENDING_WAITER' && o.status !== 'CANCELLED',
-  );
+  const roomTicketsCount = kitchenTickets.filter((o) => o.source === 'ROOM_QR').length;
+  const tableTicketsCount = kitchenTickets.filter((o) => o.source !== 'ROOM_QR').length;
+
+  const visibleTickets = kitchenTickets.filter((o) => {
+    if (ticketFilter === 'ROOM') return o.source === 'ROOM_QR';
+    if (ticketFilter === 'TABLE') return o.source !== 'ROOM_QR';
+    return true;
+  });
+
+  const restaurantBills = [...orders]
+    .filter(
+      (o) =>
+        o.source !== 'ROOM_QR' &&
+        o.status !== 'PENDING_WAITER' &&
+        o.status !== 'CANCELLED' &&
+        o.status !== 'REJECTED',
+    )
+    .sort((a, b) => {
+      if (a.paymentStatus !== b.paymentStatus) {
+        return a.paymentStatus === 'PAID' ? 1 : -1;
+      }
+      return (b.createdAt || '').localeCompare(a.createdAt || '');
+    });
+
+  const unpaidTableBillsCount = restaurantBills.filter(
+    (b) => b.paymentStatus !== 'PAID',
+  ).length;
 
   return (
     <div className="rounded-3xl bg-dark-background text-dark-on-background p-6 space-y-6 print:bg-white print:text-black print:p-0 print:rounded-none">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-dark-outline-variant pb-4 print:hidden">
-          <div>
-            <h1 className="font-headline text-2xl font-semibold text-dark-on-background">
-              Kitchen Operations (KDS) &amp; Counter Billing
-            </h1>
-            <p className="font-mono text-xs text-dark-on-surface-variant">
-              OBSIDIAN KDS · {kitchenTickets.length} ACTIVE TICKETS · 58/80MM THERMAL READY
-            </p>
+      {/* Header */}
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-dark-outline-variant pb-4 print:hidden">
+        <div>
+          <h1 className="font-headline text-2xl font-semibold text-dark-on-background">
+            Kitchen Operations (KDS) &amp; Counter Billing
+          </h1>
+          <p className="font-mono text-xs text-dark-on-surface-variant">
+            OBSIDIAN KDS · AUTO-REFRESH 15S · 58/80MM THERMAL READY
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-full bg-dark-surface border border-dark-outline-variant p-1">
+            <button
+              type="button"
+              onClick={() => setMainTab('kds')}
+              className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                mainTab === 'kds'
+                  ? 'bg-dark-primary text-dark-on-primary'
+                  : 'text-dark-on-surface-variant hover:text-dark-on-surface'
+              }`}
+            >
+              Kitchen Display ({kitchenTickets.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setMainTab('billing')}
+              className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                mainTab === 'billing'
+                  ? 'bg-dark-secondary text-dark-on-secondary'
+                  : 'text-dark-on-surface-variant hover:text-dark-on-surface'
+              }`}
+            >
+              Restaurant Counter Billing ({unpaidTableBillsCount} Unpaid)
+            </button>
           </div>
+
           <button
             type="button"
             onClick={loadOrders}
-            className="px-4 py-2 rounded-full bg-dark-surface border border-dark-outline-variant text-xs font-semibold text-dark-primary"
+            className="px-4 py-2 rounded-full bg-dark-surface border border-dark-outline-variant text-xs font-semibold text-dark-primary hover:border-dark-primary"
           >
             Refresh KDS
           </button>
-        </header>
+        </div>
+      </header>
 
-        {toast && (
-          <div className="rounded-xl bg-dark-surface-container border border-dark-primary px-4 py-2.5 text-sm text-dark-primary print:hidden">
-            {toast}
+      {toast && (
+        <div className="rounded-xl bg-dark-surface-container border border-dark-primary px-4 py-2.5 text-sm text-dark-primary print:hidden">
+          {toast}
+        </div>
+      )}
+
+      {/* TAB 1: KITCHEN DISPLAY (COOKING QUEUE) */}
+      {mainTab === 'kds' && (
+        <section className="space-y-4 print:hidden">
+          {/* Sub-filter Pills */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setTicketFilter('ALL')}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                  ticketFilter === 'ALL'
+                    ? 'bg-dark-surface-container border-dark-primary text-dark-primary'
+                    : 'bg-dark-surface border-dark-outline-variant text-dark-on-surface-variant'
+                }`}
+              >
+                All Active ({kitchenTickets.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setTicketFilter('ROOM')}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                  ticketFilter === 'ROOM'
+                    ? 'bg-dark-primary/15 border-dark-primary text-dark-primary'
+                    : 'bg-dark-surface border-dark-outline-variant text-dark-on-surface-variant'
+                }`}
+              >
+                Room Orders ({roomTicketsCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setTicketFilter('TABLE')}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                  ticketFilter === 'TABLE'
+                    ? 'bg-muted-copper/20 border-muted-copper text-amber'
+                    : 'bg-dark-surface border-dark-outline-variant text-dark-on-surface-variant'
+                }`}
+              >
+                Table Orders ({tableTicketsCount})
+              </button>
+            </div>
+
+            <p className="text-xs text-dark-on-surface-variant">
+              Room bills settle at Reception Folios · Table bills settle in Counter Billing tab.
+            </p>
           </div>
-        )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start print:block">
-          {/* Left 7 Cols: Live KDS Tickets */}
-          <section className="lg:col-span-7 space-y-4 print:hidden">
-            <h2 className="font-headline text-lg font-semibold">Live Kitchen Orders</h2>
-            {kitchenTickets.length === 0 ? (
-              <div className="rounded-2xl bg-dark-surface border border-dark-outline-variant p-8 text-center text-sm text-dark-on-surface-variant">
-                No active kitchen tickets right now.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {kitchenTickets.map((ticket) => (
+          {visibleTickets.length === 0 ? (
+            <div className="rounded-2xl bg-dark-surface border border-dark-outline-variant p-10 text-center text-sm text-dark-on-surface-variant">
+              No active kitchen tickets in this queue right now.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {visibleTickets.map((ticket) => {
+                const isRoom = ticket.source === 'ROOM_QR';
+                const elapsed = getElapsedMinutes(ticket.createdAt);
+                const timerColor =
+                  elapsed !== null && elapsed >= 15
+                    ? 'text-error'
+                    : elapsed !== null && elapsed >= 10
+                      ? 'text-dark-secondary'
+                      : 'text-dark-on-surface-variant';
+
+                return (
                   <article
                     key={ticket.id}
-                    className="rounded-2xl bg-dark-surface border border-dark-outline-variant p-4 flex flex-col justify-between gap-3"
+                    className={`rounded-2xl bg-dark-surface border p-4 flex flex-col justify-between gap-3 ${
+                      isRoom ? 'border-dark-primary/35' : 'border-muted-copper/45'
+                    }`}
                   >
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between border-b border-dark-outline-variant pb-2">
-                        <span
-                          className={`px-2.5 py-0.5 rounded-full font-mono text-xs font-semibold ${
-                            ticket.source === 'ROOM_QR'
-                              ? 'bg-dark-primary text-dark-on-primary'
-                              : 'bg-muted-copper text-white'
-                          }`}
-                        >
-                          {ticket.room
-                            ? `ROOM ${ticket.room.roomNumber}`
-                            : `TABLE ${ticket.table?.tableNumber}`}
-                        </span>
-                        <span className="font-mono text-xs text-dark-secondary">
-                          {ticket.status}
-                        </span>
+                    <div className="space-y-3">
+                      {/* Card Header */}
+                      <div className="flex items-start justify-between gap-2 border-b border-dark-outline-variant pb-2.5">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full font-mono text-xs font-semibold ${
+                                isRoom
+                                  ? 'bg-dark-primary text-dark-on-primary'
+                                  : 'bg-muted-copper text-white'
+                              }`}
+                            >
+                              {ticket.room
+                                ? `ROOM ${ticket.room.roomNumber}`
+                                : `TABLE ${ticket.table?.tableNumber}`}
+                            </span>
+                            <span className="font-mono text-[11px] text-dark-on-surface-variant">
+                              {ticket.orderNumber}
+                            </span>
+                          </div>
+                          <div className="font-mono text-[10px] uppercase tracking-wider text-dark-on-surface-variant">
+                            {isRoom ? 'Billed at Reception Folio' : 'Bill at Kitchen Counter'}
+                          </div>
+                        </div>
+
+                        <div className="text-right">
+                          <span className="block font-mono text-xs font-semibold text-dark-secondary">
+                            {ticket.status}
+                          </span>
+                          {elapsed !== null && (
+                            <span className={`font-mono text-[11px] ${timerColor}`}>
+                              {elapsed}m ago
+                            </span>
+                          )}
+                        </div>
                       </div>
 
-                      <ul className="space-y-1 text-sm">
+                      {/* Items */}
+                      <ul className="space-y-1.5 text-sm">
                         {ticket.items.map((item) => (
                           <li key={item.id} className="flex justify-between">
-                            <span>
+                            <span className="font-medium">
                               {item.quantity}× {item.itemName}
                             </span>
                           </li>
@@ -189,215 +349,286 @@ export default function KitchenDisplayAndBillingPage() {
                       )}
                     </div>
 
+                    {/* Clear 1-Step Primary Action + Cancel */}
                     <div className="space-y-2 pt-2 border-t border-dark-outline-variant">
-                      <div className="grid grid-cols-3 gap-1.5">
+                      {ticket.status === 'SENT_TO_KITCHEN' && (
                         <button
                           type="button"
                           onClick={() => updateStage(ticket.id, 'ACCEPTED')}
-                          className="py-1.5 rounded-lg bg-dark-surface-container text-xs font-semibold"
+                          className="w-full py-2.5 rounded-xl bg-dark-surface-container border border-dark-primary/50 text-dark-primary text-xs font-semibold hover:bg-dark-primary/15"
                         >
-                          Accept
+                          1. Accept Order
                         </button>
+                      )}
+                      {ticket.status === 'ACCEPTED' && (
                         <button
                           type="button"
                           onClick={() => updateStage(ticket.id, 'PREPARING')}
-                          className="py-1.5 rounded-lg bg-dark-secondary text-dark-on-secondary text-xs font-semibold"
+                          className="w-full py-2.5 rounded-xl bg-dark-secondary text-dark-on-secondary text-xs font-semibold hover:opacity-95"
                         >
-                          Preparing
+                          2. Start Preparing
                         </button>
+                      )}
+                      {ticket.status === 'PREPARING' && (
                         <button
                           type="button"
                           onClick={() => updateStage(ticket.id, 'READY')}
-                          className="py-1.5 rounded-lg bg-dark-primary text-dark-on-primary text-xs font-semibold"
+                          className="w-full py-2.5 rounded-xl bg-dark-primary text-dark-on-primary text-xs font-semibold hover:opacity-95"
                         >
-                          Ready
+                          3. Mark Food Ready
                         </button>
-                      </div>
-
-                      {ticket.status === 'READY' ? (
+                      )}
+                      {ticket.status === 'READY' && (
                         <button
                           type="button"
                           onClick={() => updateStage(ticket.id, 'DELIVERED')}
-                          className="w-full py-1.5 rounded-lg border border-dark-primary/50 text-dark-primary text-xs font-semibold hover:bg-dark-primary/10"
+                          className="w-full py-2.5 rounded-xl border border-dark-primary text-dark-primary text-xs font-semibold hover:bg-dark-primary/10"
                         >
-                          Mark Delivered (Clear Ticket)
+                          4. Mark Delivered (Clear Ticket)
                         </button>
-                      ) : cancelTicketId === ticket.id ? (
-                        <div className="flex gap-1.5">
-                          <input
-                            type="text"
-                            value={ticketCancelReason}
-                            onChange={(e) => setTicketCancelReason(e.target.value)}
-                            placeholder="Cancel reason..."
-                            className="flex-1 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant px-2.5 py-1 text-xs text-dark-on-surface"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => requestCancel(ticket.id, ticketCancelReason)}
-                            className="px-2.5 py-1 rounded-lg bg-error text-white text-xs font-semibold"
-                          >
-                            Send
-                          </button>
+                      )}
+
+                      {ticket.status !== 'READY' &&
+                        (cancelTicketId === ticket.id ? (
+                          <div className="flex gap-1.5">
+                            <input
+                              type="text"
+                              value={ticketCancelReason}
+                              onChange={(e) => setTicketCancelReason(e.target.value)}
+                              placeholder="Cancel reason..."
+                              className="flex-1 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant px-2.5 py-1 text-xs text-dark-on-surface"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => requestCancel(ticket.id, ticketCancelReason)}
+                              className="px-2.5 py-1 rounded-lg bg-error text-white text-xs font-semibold"
+                            >
+                              Send
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCancelTicketId(null);
+                                setTicketCancelReason('');
+                              }}
+                              className="px-2 py-1 rounded-lg border border-dark-outline-variant text-xs"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        ) : (
                           <button
                             type="button"
                             onClick={() => {
-                              setCancelTicketId(null);
+                              setCancelTicketId(ticket.id);
                               setTicketCancelReason('');
                             }}
-                            className="px-2 py-1 rounded-lg border border-dark-outline-variant text-xs"
+                            className="w-full py-1.5 rounded-lg border border-error/40 text-error text-[11px] font-semibold hover:bg-error/10"
                           >
-                            ✕
+                            Request Cancel (Admin Approval)
                           </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCancelTicketId(ticket.id);
-                            setTicketCancelReason('');
-                          }}
-                          className="w-full py-1 rounded-lg border border-error/40 text-error text-[11px] font-semibold hover:bg-error/10"
-                        >
-                          Request Cancel (Admin Approval)
-                        </button>
-                      )}
+                        ))}
                     </div>
                   </article>
-                ))}
-              </div>
-            )}
-          </section>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
-          {/* Right 5 Cols: Kitchen Counter Billing & Tiny Thermal Receipt */}
-          <section className="lg:col-span-5 rounded-2xl bg-dark-surface border border-dark-outline-variant p-5 space-y-4 print:bg-white print:border-0 print:p-0">
-            <h2 className="font-headline text-lg font-semibold print:hidden">
-              Kitchen Counter Billing (Restaurant)
-            </h2>
+      {/* TAB 2: RESTAURANT COUNTER BILLING (58MM/80MM) */}
+      {mainTab === 'billing' && (
+        <section className="space-y-4">
+          <div className="rounded-xl bg-dark-surface border border-dark-outline-variant px-4 py-3 text-xs text-dark-on-surface-variant print:hidden">
+            <strong className="text-dark-secondary">Restaurant Tables Only:</strong> Room orders
+            (such as ROOM 304) are automatically billed on the guest&apos;s Reception Folio and do
+            not need Kitchen billing.
+          </div>
 
-            <select
-              value={selectedBillOrder?.id || ''}
-              onChange={(e) => {
-                const found = restaurantBills.find((b) => b.id === e.target.value) || null;
-                setSelectedBillOrder(found);
-              }}
-              className="w-full rounded-xl bg-dark-surface-container-low border border-dark-outline-variant px-3 py-2 text-sm text-dark-on-surface print:hidden"
-            >
-              <option value="">Select Table Order to Bill…</option>
-              {restaurantBills.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.orderNumber} · Table {b.table?.tableNumber} · ₹{Number(b.totalAmount).toFixed(2)}{' '}
-                  ({b.paymentStatus})
-                </option>
-              ))}
-            </select>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start print:block">
+            {/* Left 6 Cols: Clickable Table Bills List */}
+            <div className="lg:col-span-6 space-y-2.5 print:hidden">
+              <h2 className="font-headline text-base font-semibold">
+                Table Orders ({restaurantBills.length})
+              </h2>
 
-            {restaurantBills.length === 0 && (
-              <p className="rounded-xl bg-dark-surface-container-low border border-dark-outline-variant px-3 py-2.5 text-xs text-dark-on-surface-variant print:hidden">
-                No restaurant table orders to bill yet. Room orders (such as ROOM 304) are billed at Reception Folios.
-              </p>
-            )}
+              {restaurantBills.length === 0 ? (
+                <div className="rounded-2xl bg-dark-surface border border-dark-outline-variant p-8 text-center text-sm text-dark-on-surface-variant">
+                  No restaurant table orders to bill yet. Confirm a Table QR order or create a
+                  Direct Order in Waiter Service.
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-[520px] overflow-y-auto pr-1">
+                  {restaurantBills.map((b) => {
+                    const isSelected = selectedBillOrder?.id === b.id;
+                    const isPaid = b.paymentStatus === 'PAID';
+                    return (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => setSelectedBillOrder(b)}
+                        className={`w-full text-left rounded-2xl border p-4 transition-colors flex items-center justify-between gap-3 ${
+                          isSelected
+                            ? 'bg-dark-surface-container border-dark-primary'
+                            : 'bg-dark-surface border-dark-outline-variant hover:border-dark-primary/50'
+                        }`}
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <span className="px-2.5 py-0.5 rounded-full bg-muted-copper text-white font-mono text-xs font-semibold">
+                              TABLE {b.table?.tableNumber}
+                            </span>
+                            <span className="font-mono text-xs text-dark-on-surface">
+                              {b.orderNumber}
+                            </span>
+                          </div>
+                          <p className="text-xs text-dark-on-surface-variant">
+                            {b.items.map((i) => `${i.quantity}× ${i.itemName}`).join(', ')}
+                          </p>
+                        </div>
 
-            {selectedBillOrder && (
-              <div className="space-y-4">
-                {/* Tiny 58mm/80mm Thermal Receipt Preview */}
-                <div className="mx-auto max-w-[260px] rounded-lg bg-white text-slate-900 p-4 font-mono text-xs space-y-2 shadow print:shadow-none print:max-w-[280px]">
-                  <div className="text-center border-b border-dashed border-slate-400 pb-2">
-                    <div className="font-bold text-sm">SYLVANA HOUSE</div>
-                    <div>KITCHEN COUNTER BILL</div>
-                    <div>
-                      {selectedBillOrder.orderNumber} · Table{' '}
-                      {selectedBillOrder.table?.tableNumber}
-                    </div>
-                  </div>
-                  <div className="space-y-1 border-b border-dashed border-slate-400 pb-2">
-                    {selectedBillOrder.items.map((i) => (
-                      <div key={i.id} className="flex justify-between">
-                        <span>
-                          {i.quantity}x {i.itemName}
-                        </span>
-                        <span>₹{Number(i.totalPrice).toFixed(2)}</span>
+                        <div className="text-right shrink-0 space-y-1">
+                          <div className="font-mono text-sm font-semibold text-dark-primary">
+                            ₹{Number(b.totalAmount).toFixed(2)}
+                          </div>
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded-full font-mono text-[10px] font-semibold ${
+                              isPaid
+                                ? 'bg-success/20 text-dark-primary'
+                                : 'bg-dark-secondary/20 text-dark-secondary'
+                            }`}
+                          >
+                            {b.paymentStatus}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Right 6 Cols: Tiny 58mm/80mm Thermal Receipt + Payment Settlement */}
+            <div className="lg:col-span-6 rounded-2xl bg-dark-surface border border-dark-outline-variant p-5 space-y-4 print:bg-white print:border-0 print:p-0">
+              {!selectedBillOrder ? (
+                <p className="text-sm text-dark-on-surface-variant text-center py-8 print:hidden">
+                  Select a table order on the left to view its 58mm/80mm receipt and settle payment.
+                </p>
+              ) : (
+                <div className="space-y-4">
+                  {/* Tiny 58mm/80mm Thermal Receipt Preview */}
+                  <div className="mx-auto max-w-[260px] rounded-lg bg-white text-slate-900 p-4 font-mono text-xs space-y-2 shadow print:shadow-none print:max-w-[280px]">
+                    <div className="text-center border-b border-dashed border-slate-400 pb-2">
+                      <div className="font-bold text-sm">GRAND HORIZON</div>
+                      <div>KITCHEN COUNTER BILL</div>
+                      <div>
+                        {selectedBillOrder.orderNumber} · Table{' '}
+                        {selectedBillOrder.table?.tableNumber}
                       </div>
-                    ))}
-                  </div>
-                  <div className="space-y-0.5 text-[11px]">
-                    <div className="flex justify-between">
-                      <span>Subtotal</span>
-                      <span>₹{Number(selectedBillOrder.subtotal).toFixed(2)}</span>
                     </div>
-                    <div className="flex justify-between">
-                      <span>GST</span>
-                      <span>₹{Number(selectedBillOrder.taxAmount).toFixed(2)}</span>
+                    <div className="space-y-1 border-b border-dashed border-slate-400 pb-2">
+                      {selectedBillOrder.items.map((i) => (
+                        <div key={i.id} className="flex justify-between">
+                          <span>
+                            {i.quantity}x {i.itemName}
+                          </span>
+                          <span>₹{Number(i.totalPrice).toFixed(2)}</span>
+                        </div>
+                      ))}
                     </div>
-                    {Number(selectedBillOrder.serviceChargeAmount || 0) > 0 && (
+                    <div className="space-y-0.5 text-[11px]">
                       <div className="flex justify-between">
-                        <span>Service Charge</span>
-                        <span>₹{Number(selectedBillOrder.serviceChargeAmount).toFixed(2)}</span>
+                        <span>Subtotal</span>
+                        <span>₹{Number(selectedBillOrder.subtotal).toFixed(2)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>GST</span>
+                        <span>₹{Number(selectedBillOrder.taxAmount).toFixed(2)}</span>
+                      </div>
+                      {Number(selectedBillOrder.serviceChargeAmount || 0) > 0 && (
+                        <div className="flex justify-between">
+                          <span>Service Charge</span>
+                          <span>
+                            ₹{Number(selectedBillOrder.serviceChargeAmount).toFixed(2)}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex justify-between font-bold text-xs pt-1">
+                        <span>TOTAL</span>
+                        <span>₹{Number(selectedBillOrder.totalAmount).toFixed(2)}</span>
+                      </div>
+                    </div>
+                    <div className="text-center pt-2 border-t border-dashed border-slate-400 text-[10px]">
+                      Status: {selectedBillOrder.paymentStatus} ({selectedBillOrder.paymentMode})
+                    </div>
+                  </div>
+
+                  {/* Cash / UPI / Card / Online Settlement */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 print:hidden">
+                    <button
+                      type="button"
+                      onClick={() => settleCounterBill(selectedBillOrder.id, 'CASH')}
+                      className="py-2 rounded-xl bg-dark-surface-container border border-dark-outline-variant text-xs font-semibold hover:border-dark-primary"
+                    >
+                      Enter Cash
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => settleCounterBill(selectedBillOrder.id, 'UPI')}
+                      className="py-2 rounded-xl bg-dark-surface-container border border-dark-outline-variant text-xs font-semibold hover:border-dark-primary"
+                    >
+                      UPI / QR
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => settleCounterBill(selectedBillOrder.id, 'CARD')}
+                      className="py-2 rounded-xl bg-dark-surface-container border border-dark-outline-variant text-xs font-semibold hover:border-dark-primary"
+                    >
+                      Card
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => settleCounterBill(selectedBillOrder.id, 'ONLINE')}
+                      className="py-2 rounded-xl bg-dark-surface-container border border-dark-outline-variant text-xs font-semibold hover:border-dark-primary"
+                    >
+                      Confirm Online
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="w-full py-3 rounded-full bg-dark-primary text-dark-on-primary text-sm font-semibold print:hidden"
+                  >
+                    Generate &amp; Print Tiny Thermal Bill (58mm/80mm)
+                  </button>
+
+                  {selectedBillOrder.status !== 'READY' &&
+                    selectedBillOrder.status !== 'DELIVERED' && (
+                      <div className="pt-2 border-t border-dark-outline-variant flex gap-2 print:hidden">
+                        <input
+                          type="text"
+                          value={cancelReason}
+                          onChange={(e) => setCancelReason(e.target.value)}
+                          placeholder="Reason to cancel order…"
+                          className="flex-1 rounded-full bg-dark-surface-container-low border border-dark-outline-variant px-3 py-1.5 text-xs text-dark-on-surface"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => requestCancel(selectedBillOrder.id)}
+                          className="px-3 py-1.5 rounded-full border border-error text-error text-xs font-semibold"
+                        >
+                          Request Cancel
+                        </button>
                       </div>
                     )}
-                    <div className="flex justify-between font-bold text-xs pt-1">
-                      <span>TOTAL</span>
-                      <span>₹{Number(selectedBillOrder.totalAmount).toFixed(2)}</span>
-                    </div>
-                  </div>
-                  <div className="text-center pt-2 border-t border-dashed border-slate-400 text-[10px]">
-                    Status: {selectedBillOrder.paymentStatus} ({selectedBillOrder.paymentMode})
-                  </div>
                 </div>
-
-                {/* Cash / Online Settlement */}
-                <div className="grid grid-cols-3 gap-2 print:hidden">
-                  <button
-                    type="button"
-                    onClick={() => settleCounterBill(selectedBillOrder.id, 'CASH')}
-                    className="py-2 rounded-xl bg-dark-surface-container border border-dark-outline-variant text-xs font-semibold hover:border-dark-primary"
-                  >
-                    Enter Cash
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => settleCounterBill(selectedBillOrder.id, 'UPI')}
-                    className="py-2 rounded-xl bg-dark-surface-container border border-dark-outline-variant text-xs font-semibold hover:border-dark-primary"
-                  >
-                    UPI / QR
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => settleCounterBill(selectedBillOrder.id, 'ONLINE')}
-                    className="py-2 rounded-xl bg-dark-surface-container border border-dark-outline-variant text-xs font-semibold hover:border-dark-primary"
-                  >
-                    Confirm Online
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="w-full py-3 rounded-full bg-dark-primary text-dark-on-primary text-sm font-semibold print:hidden"
-                >
-                  Generate &amp; Print Tiny Thermal Bill (58mm/80mm)
-                </button>
-
-                {/* Cancellation Request */}
-                <div className="pt-2 border-t border-dark-outline-variant flex gap-2 print:hidden">
-                  <input
-                    type="text"
-                    value={cancelReason}
-                    onChange={(e) => setCancelReason(e.target.value)}
-                    placeholder="Reason to cancel order…"
-                    className="flex-1 rounded-full bg-dark-surface-container-low border border-dark-outline-variant px-3 py-1.5 text-xs text-dark-on-surface"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => requestCancel(selectedBillOrder.id)}
-                    className="px-3 py-1.5 rounded-full border border-error text-error text-xs font-semibold"
-                  >
-                    Request Cancel
-                  </button>
-                </div>
-              </div>
-            )}
-          </section>
-        </div>
-      </div>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+    </div>
   );
 }
