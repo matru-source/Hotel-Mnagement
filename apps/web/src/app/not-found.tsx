@@ -123,11 +123,20 @@ export default function NotFoundPage() {
       </header>
 
       <main className="nf-main">
-        <div className="stage-wrapper" onClick={ringBell} title="Click to ring the concierge bell!">
+        <div
+          className="stage-wrapper"
+          onClick={ringBell}
+          onContextMenu={(e) => e.preventDefault()}
+          title="Click to ring the concierge bell!"
+        >
           <canvas
             ref={canvasRef}
             className="base-artwork"
+            draggable={false}
+            onContextMenu={(e) => e.preventDefault()}
             style={{
+              pointerEvents: 'none',
+              userSelect: 'none',
               mixBlendMode: 'multiply',
               filter: 'brightness(1.18) contrast(1.06)',
               WebkitMaskImage:
