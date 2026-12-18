@@ -262,7 +262,9 @@ export default function ReceptionRoomsPage() {
             </button>
           </div>
           {loadingLogs ? (
-            <p className="mt-3 text-xs text-slate-500">Loading history...</p>
+            <div className="py-4 flex justify-center">
+              <HotelLoader label="Loading history..." />
+            </div>
           ) : logs.length === 0 ? (
             <p className="mt-3 text-xs text-slate-500">No cleaning updates recorded yet.</p>
           ) : (

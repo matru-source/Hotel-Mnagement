@@ -3,6 +3,7 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { PrintToolbar } from '@/components/print-toolbar';
+import { HotelLoader } from '@/components/hotel-loader';
 import { useAuth } from '@/contexts/auth-context';
 import { ApiError, apiFetch } from '@/lib/api-client';
 
@@ -103,7 +104,11 @@ function PrintFolioStatementContent() {
   }, [user, propertyId, params.folioId]);
 
   if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading...</div>;
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-light-background p-8">
+        <HotelLoader label="Loading session..." />
+      </div>
+    );
   }
 
   return (
@@ -116,7 +121,9 @@ function PrintFolioStatementContent() {
             {error}
           </div>
         ) : !data ? (
-          <div className="text-sm text-slate-500">Loading folio statement...</div>
+          <div className="py-8 flex justify-center">
+            <HotelLoader label="Loading folio statement..." />
+          </div>
         ) : (
           <div className="space-y-6 text-xs text-slate-900">
             <header className="flex items-start justify-between border-b border-slate-300 pb-4">
@@ -325,7 +332,7 @@ function PrintFolioStatementContent() {
 
 export default function PrintFolioStatementPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-sm text-slate-500">Loading...</div>}>
+    <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-light-background p-8"><HotelLoader label="Loading folio statement..." /></div>}>
       <PrintFolioStatementContent />
     </Suspense>
   );

@@ -6,6 +6,7 @@ import { useParams, useSearchParams } from 'next/navigation';
 import { ArrowLeft, BedDouble, CalendarDays, ShieldCheck, Users } from 'lucide-react';
 import { PublicFooter } from '@/components/public-footer';
 import { PublicNavbar } from '@/components/public-navbar';
+import { HotelLoader } from '@/components/hotel-loader';
 import {
   addDaysToIsoDate,
   calculateNightsBetween,
@@ -347,7 +348,7 @@ function RoomDetailContent() {
 
 export default function RoomDetailPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-sm text-slate-500">Loading room details...</div>}>
+    <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-light-background p-8"><HotelLoader label="Loading room details..." /></div>}>
       <RoomDetailContent />
     </Suspense>
   );
