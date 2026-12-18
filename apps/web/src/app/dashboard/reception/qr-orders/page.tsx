@@ -69,15 +69,19 @@ export default function ReceptionQrOrdersPage() {
 
   async function confirmRoomQr(orderId: string, approve: boolean) {
     if (!selectedPropertyId) return;
-    await apiFetch(
-      `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/reception-confirm`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ approve }),
-      },
-    );
-    setToast(approve ? 'Order confirmed & sent to Kitchen!' : 'Order rejected.');
-    loadData();
+    try {
+      await apiFetch(
+        `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/reception-confirm`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ approve }),
+        },
+      );
+      setToast(approve ? 'Order confirmed & sent to Kitchen!' : 'Order rejected.');
+      loadData(true);
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : 'Failed to update Room QR order');
+    }
   }
 
   async function extendStay(bookingId: string) {
@@ -115,12 +119,16 @@ export default function ReceptionQrOrdersPage() {
       setToast('Please enter a reason before requesting room cancellation.');
       return;
     }
-    await apiFetch(`/properties/${selectedPropertyId}/bookings/${bookingId}/cancel-request`, {
-      method: 'POST',
-      body: JSON.stringify({ reason }),
-    });
-    setToast('Room cancellation request sent to Super Admin.');
-    setCancelReason((prev) => ({ ...prev, [bookingId]: '' }));
+    try {
+      await apiFetch(`/properties/${selectedPropertyId}/bookings/${bookingId}/cancel-request`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      });
+      setToast('Room cancellation request sent to Super Admin.');
+      setCancelReason((prev) => ({ ...prev, [bookingId]: '' }));
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : 'Failed to request room cancellation');
+    }
   }
 
   const pendingOrders = orders.filter((o) => o.status === 'PENDING_RECEPTION');

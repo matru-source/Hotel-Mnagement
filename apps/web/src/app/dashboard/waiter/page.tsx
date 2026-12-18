@@ -70,12 +70,16 @@ export default function WaiterPage() {
 
   async function confirmTableQr(orderId: string, tableNumber?: string) {
     if (!selectedPropertyId) return;
-    await apiFetch(
-      `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/waiter-confirm`,
-      { method: 'POST', body: JSON.stringify({}) },
-    );
-    setToast(`Table ${tableNumber || ''} order confirmed & sent to Kitchen!`);
-    loadData();
+    try {
+      await apiFetch(
+        `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/waiter-confirm`,
+        { method: 'POST', body: JSON.stringify({}) },
+      );
+      setToast(`Table ${tableNumber || ''} order confirmed & sent to Kitchen!`);
+      loadData();
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : 'Failed to confirm table order');
+    }
   }
 
   async function sendDirectOrder() {
@@ -87,23 +91,31 @@ export default function WaiterPage() {
       setToast('Tap at least one dish first.');
       return;
     }
-    await apiFetch(`/properties/${selectedPropertyId}/restaurant/orders/waiter-direct`, {
-      method: 'POST',
-      body: JSON.stringify({ tableId: selectedTableId, items }),
-    });
-    setDirectQty({});
-    setToast('Direct order sent straight to Kitchen!');
-    loadData();
+    try {
+      await apiFetch(`/properties/${selectedPropertyId}/restaurant/orders/waiter-direct`, {
+        method: 'POST',
+        body: JSON.stringify({ tableId: selectedTableId, items }),
+      });
+      setDirectQty({});
+      setToast('Direct order sent straight to Kitchen!');
+      loadData();
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : 'Failed to send direct order');
+    }
   }
 
   async function markDelivered(orderId: string) {
     if (!selectedPropertyId) return;
-    await apiFetch(
-      `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/kitchen-status`,
-      { method: 'PATCH', body: JSON.stringify({ status: 'DELIVERED' }) },
-    );
-    setToast('Order marked Served / Delivered.');
-    loadData();
+    try {
+      await apiFetch(
+        `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/kitchen-status`,
+        { method: 'PATCH', body: JSON.stringify({ status: 'DELIVERED' }) },
+      );
+      setToast('Order marked Served / Delivered.');
+      loadData();
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : 'Failed to mark order delivered');
+    }
   }
 
   const pendingWaiter = orders.filter((o) => o.status === 'PENDING_WAITER');
