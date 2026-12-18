@@ -37,7 +37,7 @@ export function HotelLoader({ label = 'Loading...' }: { label?: string }) {
           stroke-linejoin: round;
           stroke-dasharray: 2970;
           stroke-dashoffset: 2970;
-          animation: drawHotelLoop 3.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+          animation: drawHotelLoop 1.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
         }
 
         @keyframes drawHotelLoop {
