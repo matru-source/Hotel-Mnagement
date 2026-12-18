@@ -67,6 +67,10 @@ export class ReceptionConfirmOrderDto {
 
 export class WaiterConfirmOrderDto {
   @IsOptional()
+  @IsBoolean()
+  approve?: boolean;
+
+  @IsOptional()
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => OrderItemInputDto)

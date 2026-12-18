@@ -147,7 +147,22 @@ export class RestaurantController {
     @Body() body: WaiterConfirmOrderDto,
     @CurrentUser() user: JwtUserPayload,
   ) {
-    return this.restaurantService.waiterConfirmOrder(propertyId, orderId, user, body?.items);
+    return this.restaurantService.waiterConfirmOrder(
+      propertyId,
+      orderId,
+      user,
+      body?.items,
+      body?.approve,
+    );
+  }
+
+  @Post('properties/:propertyId/restaurant/orders/:orderId/mark-served')
+  @RequirePermissions(PERMISSION_CODES.WAITER_ORDER_CREATE)
+  waiterMarkServed(
+    @Param('propertyId') propertyId: string,
+    @Param('orderId') orderId: string,
+  ) {
+    return this.restaurantService.updateKitchenStatus(propertyId, orderId, 'DELIVERED');
   }
 
   @Post('properties/:propertyId/restaurant/orders/waiter-direct')

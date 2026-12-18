@@ -572,6 +572,7 @@ export class RestaurantService {
     orderId: string,
     user: JwtUserPayload,
     updatedItems?: Array<{ menuItemId: string; quantity: number }>,
+    approve = true,
   ) {
     const order = await this.prisma.foodOrder.findFirst({
       where: { id: orderId, propertyId },
@@ -580,6 +581,19 @@ export class RestaurantService {
     if (!order) throw new NotFoundException('Order not found');
     if (order.status !== FoodOrderStatus.PENDING_WAITER) {
       throw new ConflictException('Order is not awaiting Waiter confirmation');
+    }
+
+    if (approve === false) {
+      const rejected = await this.prisma.foodOrder.update({
+        where: { id: order.id },
+        data: {
+          status: FoodOrderStatus.REJECTED,
+          approvedByUserId: user.sub,
+        },
+        include: { items: true, table: true },
+      });
+      this.realtime.emitToProperty(propertyId, 'food_order:updated', { orderId: order.id });
+      return rejected;
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
@@ -600,8 +614,6 @@ export class RestaurantService {
           const total = m.price.mul(qty);
           subtotal = subtotal.add(total);
           return {
-            organizationId: order.organizationId,
-            propertyId,
             menuItemId: m.id,
             itemName: m.name,
             quantity: qty,

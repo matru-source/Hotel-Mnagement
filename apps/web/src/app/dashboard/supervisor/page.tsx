@@ -59,15 +59,19 @@ export default function RoomSupervisorPage() {
 
   async function markVerified(roomId: string, roomNumber: string) {
     if (!selectedPropertyId) return;
-    await apiFetch(`/properties/${selectedPropertyId}/supervisor/rooms/${roomId}/verify`, {
-      method: 'POST',
-      body: JSON.stringify({
-        checklist: getRoomChecks(roomId),
-        notes: notes[roomId] || undefined,
-      }),
-    });
-    setToast(`Room ${roomNumber} verified and unlocked for Reception.`);
-    loadRooms();
+    try {
+      await apiFetch(`/properties/${selectedPropertyId}/supervisor/rooms/${roomId}/verify`, {
+        method: 'POST',
+        body: JSON.stringify({
+          checklist: getRoomChecks(roomId),
+          notes: notes[roomId] || undefined,
+        }),
+      });
+      setToast(`Room ${roomNumber} verified and unlocked for Reception.`);
+      loadRooms();
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : `Failed to verify Room ${roomNumber}`);
+    }
   }
 
   const pendingRooms = rooms.filter((r) => r.cleaningStatus !== 'INSPECTED');

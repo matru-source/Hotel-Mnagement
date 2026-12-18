@@ -114,8 +114,8 @@ export default function KitchenDisplayAndBillingPage() {
   );
 
   return (
-    <div className="rounded-3xl bg-dark-background text-dark-on-background p-6 space-y-6">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-dark-outline-variant pb-4">
+    <div className="rounded-3xl bg-dark-background text-dark-on-background p-6 space-y-6 print:bg-white print:text-black print:p-0 print:rounded-none">
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-dark-outline-variant pb-4 print:hidden">
           <div>
             <h1 className="font-headline text-2xl font-semibold text-dark-on-background">
               Kitchen Operations (KDS) &amp; Counter Billing
@@ -134,14 +134,14 @@ export default function KitchenDisplayAndBillingPage() {
         </header>
 
         {toast && (
-          <div className="rounded-xl bg-dark-surface-container border border-dark-primary px-4 py-2.5 text-sm text-dark-primary">
+          <div className="rounded-xl bg-dark-surface-container border border-dark-primary px-4 py-2.5 text-sm text-dark-primary print:hidden">
             {toast}
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start print:block">
           {/* Left 7 Cols: Live KDS Tickets */}
-          <section className="lg:col-span-7 space-y-4">
+          <section className="lg:col-span-7 space-y-4 print:hidden">
             <h2 className="font-headline text-lg font-semibold">Live Kitchen Orders</h2>
             {kitchenTickets.length === 0 ? (
               <div className="rounded-2xl bg-dark-surface border border-dark-outline-variant p-8 text-center text-sm text-dark-on-surface-variant">
@@ -269,8 +269,8 @@ export default function KitchenDisplayAndBillingPage() {
           </section>
 
           {/* Right 5 Cols: Kitchen Counter Billing & Tiny Thermal Receipt */}
-          <section className="lg:col-span-5 rounded-2xl bg-dark-surface border border-dark-outline-variant p-5 space-y-4">
-            <h2 className="font-headline text-lg font-semibold">
+          <section className="lg:col-span-5 rounded-2xl bg-dark-surface border border-dark-outline-variant p-5 space-y-4 print:bg-white print:border-0 print:p-0">
+            <h2 className="font-headline text-lg font-semibold print:hidden">
               Kitchen Counter Billing (Restaurant)
             </h2>
 
@@ -280,7 +280,7 @@ export default function KitchenDisplayAndBillingPage() {
                 const found = restaurantBills.find((b) => b.id === e.target.value) || null;
                 setSelectedBillOrder(found);
               }}
-              className="w-full rounded-xl bg-dark-surface-container-low border border-dark-outline-variant px-3 py-2 text-sm text-dark-on-surface"
+              className="w-full rounded-xl bg-dark-surface-container-low border border-dark-outline-variant px-3 py-2 text-sm text-dark-on-surface print:hidden"
             >
               <option value="">Select Table Order to Bill…</option>
               {restaurantBills.map((b) => (
@@ -292,7 +292,7 @@ export default function KitchenDisplayAndBillingPage() {
             </select>
 
             {restaurantBills.length === 0 && (
-              <p className="rounded-xl bg-dark-surface-container-low border border-dark-outline-variant px-3 py-2.5 text-xs text-dark-on-surface-variant">
+              <p className="rounded-xl bg-dark-surface-container-low border border-dark-outline-variant px-3 py-2.5 text-xs text-dark-on-surface-variant print:hidden">
                 No restaurant table orders to bill yet. Room orders (such as ROOM 304) are billed at Reception Folios.
               </p>
             )}
@@ -300,7 +300,7 @@ export default function KitchenDisplayAndBillingPage() {
             {selectedBillOrder && (
               <div className="space-y-4">
                 {/* Tiny 58mm/80mm Thermal Receipt Preview */}
-                <div className="mx-auto max-w-[260px] rounded-lg bg-white text-slate-900 p-4 font-mono text-xs space-y-2 shadow">
+                <div className="mx-auto max-w-[260px] rounded-lg bg-white text-slate-900 p-4 font-mono text-xs space-y-2 shadow print:shadow-none print:max-w-[280px]">
                   <div className="text-center border-b border-dashed border-slate-400 pb-2">
                     <div className="font-bold text-sm">SYLVANA HOUSE</div>
                     <div>KITCHEN COUNTER BILL</div>
@@ -345,7 +345,7 @@ export default function KitchenDisplayAndBillingPage() {
                 </div>
 
                 {/* Cash / Online Settlement */}
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-3 gap-2 print:hidden">
                   <button
                     type="button"
                     onClick={() => settleCounterBill(selectedBillOrder.id, 'CASH')}
@@ -372,13 +372,13 @@ export default function KitchenDisplayAndBillingPage() {
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="w-full py-3 rounded-full bg-dark-primary text-dark-on-primary text-sm font-semibold"
+                  className="w-full py-3 rounded-full bg-dark-primary text-dark-on-primary text-sm font-semibold print:hidden"
                 >
                   Generate &amp; Print Tiny Thermal Bill (58mm/80mm)
                 </button>
 
                 {/* Cancellation Request */}
-                <div className="pt-2 border-t border-dark-outline-variant flex gap-2">
+                <div className="pt-2 border-t border-dark-outline-variant flex gap-2 print:hidden">
                   <input
                     type="text"
                     value={cancelReason}

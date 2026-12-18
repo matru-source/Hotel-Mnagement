@@ -68,17 +68,21 @@ export default function WaiterPage() {
 
   useAutoRefresh(loadData, 15000, Boolean(selectedPropertyId));
 
-  async function confirmTableQr(orderId: string, tableNumber?: string) {
+  async function confirmTableQr(orderId: string, tableNumber?: string, approve = true) {
     if (!selectedPropertyId) return;
     try {
       await apiFetch(
         `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/waiter-confirm`,
-        { method: 'POST', body: JSON.stringify({}) },
+        { method: 'POST', body: JSON.stringify({ approve }) },
       );
-      setToast(`Table ${tableNumber || ''} order confirmed & sent to Kitchen!`);
+      setToast(
+        approve
+          ? `Table ${tableNumber || ''} order confirmed & sent to Kitchen!`
+          : `Table ${tableNumber || ''} order declined.`,
+      );
       loadData();
     } catch (e) {
-      setToast(e instanceof Error ? e.message : 'Failed to confirm table order');
+      setToast(e instanceof Error ? e.message : 'Failed to update table order');
     }
   }
 
@@ -108,8 +112,8 @@ export default function WaiterPage() {
     if (!selectedPropertyId) return;
     try {
       await apiFetch(
-        `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/kitchen-status`,
-        { method: 'PATCH', body: JSON.stringify({ status: 'DELIVERED' }) },
+        `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/mark-served`,
+        { method: 'POST' },
       );
       setToast('Order marked Served / Delivered.');
       loadData();
@@ -213,13 +217,22 @@ export default function WaiterPage() {
                       </li>
                     ))}
                   </ul>
-                  <button
-                    type="button"
-                    onClick={() => confirmTableQr(order.id, order.table?.tableNumber)}
-                    className="w-full py-3 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold hover:bg-deep-forest/90"
-                  >
-                    Confirm &amp; Send to Kitchen
-                  </button>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => confirmTableQr(order.id, order.table?.tableNumber, false)}
+                      className="px-4 py-3 rounded-full border border-error/40 text-error text-sm font-semibold hover:bg-error/5"
+                    >
+                      Reject
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => confirmTableQr(order.id, order.table?.tableNumber, true)}
+                      className="flex-1 py-3 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold hover:bg-deep-forest/90"
+                    >
+                      Confirm &amp; Send to Kitchen
+                    </button>
+                  </div>
                 </article>
               ))
             )}
