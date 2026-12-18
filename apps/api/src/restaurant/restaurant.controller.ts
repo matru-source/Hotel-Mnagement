@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { JwtUserPayload, PERMISSION_CODES } from '@hrms/shared';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/permissions.decorator';
@@ -159,6 +159,15 @@ export class RestaurantController {
     @CurrentUser() user: JwtUserPayload,
   ) {
     return this.restaurantService.upsertMenuItem(propertyId, user, body);
+  }
+
+  @Delete('properties/:propertyId/restaurant/menu/items/:itemId')
+  @RequirePermissions(PERMISSION_CODES.SETTINGS_MANAGE)
+  deleteMenuItem(
+    @Param('propertyId') propertyId: string,
+    @Param('itemId') itemId: string,
+  ) {
+    return this.restaurantService.deleteMenuItem(propertyId, itemId);
   }
 
   @Patch('properties/:propertyId/restaurant/meals/:mealId')

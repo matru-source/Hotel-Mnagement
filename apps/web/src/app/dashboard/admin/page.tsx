@@ -304,6 +304,22 @@ export default function SuperAdminDashboardPage() {
     }
   }
 
+  async function deleteDish(item: { id: string; name: string }) {
+    if (!selectedPropertyId) return;
+    if (!window.confirm(`Delete "${item.name}" from the restaurant menu?`)) return;
+    setError(null);
+    try {
+      await apiFetch(`/properties/${selectedPropertyId}/restaurant/menu/items/${item.id}`, {
+        method: 'DELETE',
+      });
+      setToast(`Deleted ${item.name} from menu.`);
+      setEditingDish(null);
+      loadAll();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to delete menu item');
+    }
+  }
+
   async function updateMealPrice(meal: MealPackageDto, newPrice: number, isActive?: boolean) {
     if (!selectedPropertyId) return;
     setError(null);
@@ -788,6 +804,13 @@ export default function SuperAdminDashboardPage() {
                       className="px-2.5 py-1 rounded-full bg-light-primary text-light-on-primary text-[11px] font-semibold transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteDish({ id: editingDish.id, name: editingDish.origName })}
+                      className="px-2.5 py-1 rounded-full border border-error/40 text-error hover:bg-error/10 text-[11px] font-semibold"
+                    >
+                      Delete
                     </button>
                     <button
                       type="button"

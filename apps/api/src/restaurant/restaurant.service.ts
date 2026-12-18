@@ -682,6 +682,25 @@ export class RestaurantService {
     });
   }
 
+  async deleteMenuItem(propertyId: string, itemId: string) {
+    const existing = await this.prisma.menuItem.findFirst({
+      where: { id: itemId, propertyId },
+    });
+    if (!existing) {
+      throw new NotFoundException('Menu item not found');
+    }
+    const orderCount = await this.prisma.foodOrderItem.count({
+      where: { menuItemId: itemId, propertyId },
+    });
+    if (orderCount > 0) {
+      throw new ConflictException(
+        'Cannot delete a menu item that has existing order history. Mark it Unavailable instead.',
+      );
+    }
+    await this.prisma.menuItem.delete({ where: { id: itemId } });
+    return { deleted: true, id: itemId };
+  }
+
   async updateMealPackage(
     propertyId: string,
     mealId: string,
