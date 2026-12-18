@@ -51,18 +51,18 @@ export default function NotFoundPage() {
       ctx.globalCompositeOperation = 'source-over';
       ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, w, h);
 
-      // Tightly clone-stamp matching paper ONLY over the tiny bottom-right Gemini logo
-      // (stays completely clear of the bellhop cat)
+      // Tightly clone-stamp matching paper ONLY over the bottom-right Gemini logo
+      // (starts right after the bellhop cat at x=89.5%, y=73%)
       ctx.drawImage(
         img,
         img.naturalWidth * 0.88,
         img.naturalHeight * 0.04,
-        img.naturalWidth * 0.08,
-        img.naturalHeight * 0.16,
-        w * 0.925,
-        h * 0.84,
-        w * 0.08,
-        h * 0.16,
+        img.naturalWidth * 0.11,
+        img.naturalHeight * 0.26,
+        w * 0.892,
+        h * 0.73,
+        w * 0.11,
+        h * 0.27,
       );
     };
 
