@@ -607,16 +607,9 @@ export class RestaurantService {
     }
 
     if (approve === false) {
-      const rejected = await this.prisma.foodOrder.update({
-        where: { id: order.id },
-        data: {
-          status: FoodOrderStatus.REJECTED,
-          approvedByUserId: user.sub,
-        },
-        include: { items: true, table: true },
-      });
-      this.realtime.emitToProperty(propertyId, 'food_order:updated', { orderId: order.id });
-      return rejected;
+      throw new BadRequestException(
+        'Waiters cannot reject orders directly. Please edit/confirm the order or request cancellation via Kitchen/Admin approval.',
+      );
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
