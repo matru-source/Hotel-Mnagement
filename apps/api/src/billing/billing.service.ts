@@ -445,7 +445,10 @@ export class BillingService {
       recordedPaymentId = payment.id;
 
       const nextBalance = await this.recomputeAndPersistBalance(tx, folioId);
-      if (folio.status === FolioStatus.CLOSED_WITH_BALANCE && nextBalance.equals(0)) {
+      if (
+        (folio.status === FolioStatus.OPEN || folio.status === FolioStatus.CLOSED_WITH_BALANCE) &&
+        nextBalance.lessThanOrEqualTo(0)
+      ) {
         await tx.roomFolio.update({
           where: { id: folioId },
           data: { status: FolioStatus.SETTLED },
