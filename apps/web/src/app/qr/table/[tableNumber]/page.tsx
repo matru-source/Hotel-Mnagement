@@ -36,20 +36,65 @@ export default function TableQrOrderingPage() {
   const [activeTab, setActiveTab] = useState<'menu' | 'orders'>('menu');
   const [orders, setOrders] = useState<GuestOrderDto[]>([]);
   const [contactPhone, setContactPhone] = useState<string | null>(null);
+  const [trackOrderNum, setTrackOrderNum] = useState('');
+  const [trackMsg, setTrackMsg] = useState<string | null>(null);
+
+  const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
+  const storageKey = `hrms_table_orders_${tableNumber}`;
+
+  const readStoredOrderIds = useCallback((): string[] => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw) as Array<{ id: string; createdAt: number } | string>;
+      const now = Date.now();
+      const validEntries = parsed
+        .map((entry) =>
+          typeof entry === 'string' ? { id: entry, createdAt: now } : entry,
+        )
+        .filter((e) => e && e.id && now - e.createdAt < SIX_HOURS_MS);
+      window.localStorage.setItem(storageKey, JSON.stringify(validEntries));
+      return validEntries.map((e) => e.id);
+    } catch {
+      return [];
+    }
+  }, [storageKey, SIX_HOURS_MS]);
+
+  const saveActiveOrderIds = useCallback(
+    (activeIds: string[]) => {
+      if (typeof window === 'undefined') return;
+      try {
+        const now = Date.now();
+        const existingRaw = window.localStorage.getItem(storageKey);
+        const existing = existingRaw
+          ? (JSON.parse(existingRaw) as Array<{ id: string; createdAt: number }>)
+          : [];
+        const timeMap = new Map(
+          existing
+            .filter((e) => e && typeof e === 'object' && e.id)
+            .map((e) => [e.id, e.createdAt]),
+        );
+        const nextEntries = activeIds.map((id) => ({
+          id,
+          createdAt: timeMap.get(id) ?? now,
+        }));
+        window.localStorage.setItem(storageKey, JSON.stringify(nextEntries));
+      } catch {
+        // ignore storage errors
+      }
+    },
+    [storageKey],
+  );
 
   const loadTableOrders = useCallback(
     async (explicitIds?: string[]) => {
       if (typeof window === 'undefined') return;
-      const storageKey = `hrms_table_orders_${tableNumber}`;
-      let ids = explicitIds;
-      if (!ids) {
-        try {
-          ids = JSON.parse(window.sessionStorage.getItem(storageKey) || '[]') as string[];
-        } catch {
-          ids = [];
-        }
+      const ids = explicitIds ?? readStoredOrderIds();
+      if (!ids || ids.length === 0) {
+        setOrders([]);
+        return;
       }
-      if (!ids || ids.length === 0) return;
       try {
         const res = await fetch(
           `${API_BASE}/public/qr/table/${encodeURIComponent(tableNumber)}/orders?orderIds=${encodeURIComponent(ids.join(','))}`,
@@ -59,14 +104,58 @@ export default function TableQrOrderingPage() {
           contactPhone?: string | null;
           orders?: GuestOrderDto[];
         };
-        setOrders(json.orders || []);
+        const activeOrders = json.orders || [];
+        setOrders(activeOrders);
         setContactPhone(json.contactPhone || null);
+        // Automatically close/remove orders once Kitchen bills (PAID) or cancels them
+        saveActiveOrderIds(activeOrders.map((o) => o.id));
       } catch {
         // ignore silent background errors
       }
     },
-    [tableNumber],
+    [tableNumber, readStoredOrderIds, saveActiveOrderIds],
   );
+
+  const handleTrackByOrderNumber = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const num = trackOrderNum.trim().toUpperCase();
+    if (!num) return;
+    setTrackMsg(null);
+    try {
+      const res = await fetch(
+        `${API_BASE}/public/qr/table/${encodeURIComponent(tableNumber)}/orders?orderNumber=${encodeURIComponent(num)}`,
+      );
+      if (!res.ok) throw new Error('Unable to look up order');
+      const json = (await res.json()) as {
+        contactPhone?: string | null;
+        orders?: GuestOrderDto[];
+      };
+      const found = json.orders || [];
+      if (found.length === 0) {
+        setTrackMsg(`No order "${num}" found for Table ${tableNumber}.`);
+        return;
+      }
+      const order = found[0];
+      setContactPhone(json.contactPhone || null);
+      if (
+        order.paymentStatus === 'PAID' ||
+        order.status === 'CANCELLED' ||
+        order.status === 'REJECTED'
+      ) {
+        setTrackMsg(
+          `Order ${order.orderNumber} is already closed (${order.paymentStatus === 'PAID' ? 'Billed & Paid' : order.status}).`,
+        );
+        return;
+      }
+      const prevIds = readStoredOrderIds();
+      const nextIds = [order.id, ...prevIds.filter((id) => id !== order.id)];
+      saveActiveOrderIds(nextIds);
+      setTrackOrderNum('');
+      await loadTableOrders(nextIds);
+    } catch {
+      setTrackMsg('Could not check that order number. Please try again.');
+    }
+  };
 
   const loadTableMenu = useCallback(
     async (silent = false) => {
@@ -136,15 +225,9 @@ export default function TableQrOrderingPage() {
       setQty({});
       setGuestNotes('');
       if (typeof window !== 'undefined' && created.id) {
-        const storageKey = `hrms_table_orders_${tableNumber}`;
-        let prevIds: string[] = [];
-        try {
-          prevIds = JSON.parse(window.sessionStorage.getItem(storageKey) || '[]') as string[];
-        } catch {
-          prevIds = [];
-        }
+        const prevIds = readStoredOrderIds();
         const nextIds = [created.id, ...prevIds.filter((id) => id !== created.id)];
-        window.sessionStorage.setItem(storageKey, JSON.stringify(nextIds));
+        saveActiveOrderIds(nextIds);
         void loadTableOrders(nextIds);
       }
       setActiveTab('orders');
@@ -234,27 +317,54 @@ export default function TableQrOrderingPage() {
         )}
 
         {activeTab === 'orders' ? (
-          <GuestOrderStatusList
-            orders={orders}
-            contactPhone={contactPhone}
-            contactLabel="Restaurant"
-            onBackToMenu={() => setActiveTab('menu')}
-            onRequestCancel={async (orderId, reason) => {
-              const res = await fetch(
-                `${API_BASE}/public/qr/table/${encodeURIComponent(tableNumber)}/orders/${orderId}/cancel-request`,
-                {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ reason }),
-                },
-              );
-              if (!res.ok) {
-                const err = await res.json().catch(() => ({}));
-                throw new Error(err.message || 'Unable to request cancellation');
-              }
-              await loadTableOrders();
-            }}
-          />
+          <div className="space-y-3">
+            {/* Track by Order # backup lookup */}
+            <form
+              onSubmit={handleTrackByOrderNumber}
+              className="rounded-xl bg-light-surface border border-light-outline-variant p-3 flex items-center gap-2"
+            >
+              <input
+                type="text"
+                value={trackOrderNum}
+                onChange={(e) => setTrackOrderNum(e.target.value)}
+                placeholder="Track by Order # (e.g. ORD-879412-25)"
+                className="flex-1 min-w-0 rounded-lg border border-light-outline-variant bg-light-surface-container-low px-2.5 py-1.5 font-mono text-xs uppercase focus:outline-none focus:border-light-primary"
+              />
+              <button
+                type="submit"
+                className="shrink-0 px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold"
+              >
+                Track
+              </button>
+            </form>
+            {trackMsg && (
+              <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant px-3 py-2 text-xs text-light-on-surface-variant">
+                {trackMsg}
+              </div>
+            )}
+
+            <GuestOrderStatusList
+              orders={orders}
+              contactPhone={contactPhone}
+              contactLabel="Restaurant"
+              onBackToMenu={() => setActiveTab('menu')}
+              onRequestCancel={async (orderId, reason) => {
+                const res = await fetch(
+                  `${API_BASE}/public/qr/table/${encodeURIComponent(tableNumber)}/orders/${orderId}/cancel-request`,
+                  {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ reason }),
+                  },
+                );
+                if (!res.ok) {
+                  const err = await res.json().catch(() => ({}));
+                  throw new Error(err.message || 'Unable to request cancellation');
+                }
+                await loadTableOrders();
+              }}
+            />
+          </div>
         ) : (
           <>
             <div className="flex items-baseline justify-between">

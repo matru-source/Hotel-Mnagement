@@ -90,9 +90,15 @@ export class RestaurantController {
   getTableQrOrders(
     @Param('tableNumber') tableNumber: string,
     @Query('orderIds') orderIds?: string,
+    @Query('orderNumber') orderNumber?: string,
     @Query('propertyId') propertyId?: string,
   ) {
-    return this.restaurantService.getTableQrOrders(tableNumber, orderIds, propertyId);
+    return this.restaurantService.getTableQrOrders(
+      tableNumber,
+      orderIds,
+      propertyId,
+      orderNumber,
+    );
   }
 
   @Public()

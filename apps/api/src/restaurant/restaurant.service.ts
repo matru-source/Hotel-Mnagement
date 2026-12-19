@@ -343,8 +343,38 @@ export class RestaurantService {
     };
   }
 
-  async getTableQrOrders(tableNumber: string, orderIdsCsv?: string, propertyId?: string) {
+  async getTableQrOrders(
+    tableNumber: string,
+    orderIdsCsv?: string,
+    propertyId?: string,
+    orderNumber?: string,
+  ) {
     const { table, property } = await this.validateTableQr(tableNumber, propertyId);
+    const trimmedOrderNumber = orderNumber?.trim().toUpperCase();
+
+    if (trimmedOrderNumber) {
+      const found = await this.prisma.foodOrder.findMany({
+        where: {
+          propertyId: property.id,
+          tableId: table.id,
+          orderNumber: { equals: trimmedOrderNumber, mode: 'insensitive' },
+        },
+        include: {
+          items: true,
+          cancellationRequests: {
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+
+      return {
+        contactPhone: property.phone || null,
+        orders: found,
+      };
+    }
+
     const ids = (orderIdsCsv || '')
       .split(',')
       .map((s) => s.trim())
@@ -362,6 +392,10 @@ export class RestaurantService {
         propertyId: property.id,
         tableId: table.id,
         id: { in: ids },
+        paymentStatus: { not: FoodOrderPaymentStatus.PAID },
+        status: {
+          notIn: [FoodOrderStatus.CANCELLED, FoodOrderStatus.REJECTED],
+        },
       },
       include: {
         items: true,
