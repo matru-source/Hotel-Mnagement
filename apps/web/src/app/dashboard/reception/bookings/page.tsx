@@ -1065,29 +1065,14 @@ export default function BookingsPage() {
                       </>
                     )}
                     {b.status === 'CHECKED_IN' && (
-                      <>
-                        {canManageFolios && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPostNightTarget(b);
-                              setSelectedStayDate(b.nightDates[1] || b.nightDates[0] || '');
-                            }}
-                            className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                          >
-                            <Receipt className="h-3.5 w-3.5" />
-                            Post Night
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => openCheckoutModal(b.id)}
-                          className="inline-flex items-center gap-1 rounded bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white hover:bg-slate-800"
-                        >
-                          <LogOut className="h-3.5 w-3.5" />
-                          Check Out
-                        </button>
-                      </>
+                      <button
+                        type="button"
+                        onClick={() => openCheckoutModal(b.id)}
+                        className="inline-flex items-center gap-1 rounded bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white hover:bg-slate-800"
+                      >
+                        <LogOut className="h-3.5 w-3.5" />
+                        Check Out
+                      </button>
                     )}
                   </td>
                 </tr>
@@ -1096,50 +1081,6 @@ export default function BookingsPage() {
           </tbody>
         </table>
       </div>
-
-      {postNightTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <form
-            onSubmit={handlePostNightCharge}
-            className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl space-y-4"
-          >
-            <h3 className="text-base font-bold text-slate-900">
-              Post Room Night Charge — {postNightTarget.bookingNumber}
-            </h3>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700">Stay Night Date</label>
-              <select
-                required
-                value={selectedStayDate}
-                onChange={(e) => setSelectedStayDate(e.target.value)}
-                className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
-              >
-                {postNightTarget.nightDates.map((d, idx) => (
-                  <option key={d} value={d}>
-                    Night {idx + 1} ({d}) — {postNightTarget.nightlyRate}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setPostNightTarget(null)}
-                className="rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-700"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={submitting}
-                className="rounded-md bg-brand-700 px-4 py-2 text-sm font-semibold text-white"
-              >
-                Post Night Charge
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
 
       {checkoutTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">

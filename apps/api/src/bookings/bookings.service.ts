@@ -693,8 +693,8 @@ export class BookingsService {
         const checkOutStr = formatDateOnly(booking.check_out_date);
         const stay = calculateStayNightsFromDates(checkInStr, checkOutStr);
         const night1Date = stay.nightDates[0];
-        const night1Ref = buildRoomNightChargeReference(bookingId, night1Date);
         const nightlyRate = new Prisma.Decimal(booking.nightly_rate).toDecimalPlaces(2);
+        const totalRoomAmount = nightlyRate.mul(stay.nightDates.length).toDecimalPlaces(2);
 
         const bookingDetails = await tx.booking.findUnique({
           where: { id: bookingId },
@@ -708,8 +708,8 @@ export class BookingsService {
             ? new Prisma.Decimal(mealMatch[3]).toDecimalPlaces(2)
             : null;
         const initialBalance = advanceMealAmount
-          ? nightlyRate.add(advanceMealAmount).toDecimalPlaces(2)
-          : nightlyRate;
+          ? totalRoomAmount.add(advanceMealAmount).toDecimalPlaces(2)
+          : totalRoomAmount;
 
         const folio = await tx.roomFolio.create({
           data: {
@@ -725,22 +725,26 @@ export class BookingsService {
           },
         });
 
-        await tx.folioLineItem.create({
-          data: {
-            organizationId,
-            propertyId,
-            folioId: folio.id,
-            sourceType: FolioChargeSource.ROOM_NIGHT,
-            sourceReferenceId: night1Ref,
-            serviceDate: toUtcDateOnly(night1Date),
-            description: `Room ${room.room_number} - Night 1 (${night1Date})`,
-            quantity: 1,
-            unitAmount: nightlyRate,
-            totalAmount: nightlyRate,
-            postedByUserId: actorUserId,
-            postedAt: now,
-          },
-        });
+        for (let idx = 0; idx < stay.nightDates.length; idx++) {
+          const nightDate = stay.nightDates[idx];
+          const nightRef = buildRoomNightChargeReference(bookingId, nightDate);
+          await tx.folioLineItem.create({
+            data: {
+              organizationId,
+              propertyId,
+              folioId: folio.id,
+              sourceType: FolioChargeSource.ROOM_NIGHT,
+              sourceReferenceId: nightRef,
+              serviceDate: toUtcDateOnly(nightDate),
+              description: `Room ${room.room_number} - Night ${idx + 1} (${nightDate})`,
+              quantity: 1,
+              unitAmount: nightlyRate,
+              totalAmount: nightlyRate,
+              postedByUserId: actorUserId,
+              postedAt: now,
+            },
+          });
+        }
 
         if (advanceMealAmount && mealMatch) {
           await tx.folioLineItem.create({
