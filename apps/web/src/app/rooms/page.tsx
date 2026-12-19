@@ -7,6 +7,7 @@ import { BedDouble, CalendarDays, Search, Users } from 'lucide-react';
 import { PublicFooter } from '@/components/public-footer';
 import { PublicNavbar } from '@/components/public-navbar';
 import { HotelLoader } from '@/components/hotel-loader';
+import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 import {
   addDaysToIsoDate,
   calculateNightsBetween,
@@ -135,6 +136,26 @@ function RoomsCatalogContent() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialPropertyId]);
+
+  useAutoRefresh(
+    () => {
+      if (!checkIn || !checkOut || checkOut <= checkIn) return;
+      const mealsCsv = selectedMeals.join(',');
+      void fetchPublicAvailability({
+        propertyId: initialPropertyId,
+        checkInDate: checkIn,
+        checkOutDate: checkOut,
+        adults,
+        children,
+        rooms: roomsRequested,
+        ...(mealsCsv ? { meals: mealsCsv } : {}),
+      })
+        .then(setAvailability)
+        .catch(() => {});
+    },
+    15000,
+    Boolean(checkIn && checkOut && checkOut > checkIn),
+  );
 
   const handleFilterSubmit = (e: React.FormEvent) => {
     e.preventDefault();

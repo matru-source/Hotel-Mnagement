@@ -1,14 +1,17 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   addDaysToIsoDate,
+  fetchPublicAvailability,
   fetchPublicHotel,
   getLocalDateOffsetIso,
+  PublicAvailabilityResponse,
   PublicHotelResponse,
 } from '@/lib/public-api';
+import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
@@ -97,6 +100,7 @@ const DEMO_MEALS: MealPackageDto[] = [
 export default function HotelHomePage() {
   const router = useRouter();
   const [hotelData, setHotelData] = useState<PublicHotelResponse | null>(null);
+  const [availability, setAvailability] = useState<PublicAvailabilityResponse | null>(null);
   const [meals, setMeals] = useState<MealPackageDto[]>(DEMO_MEALS);
   const [roomGstPct, setRoomGstPct] = useState(18);
   const [foodGstPct, setFoodGstPct] = useState(5);
@@ -123,24 +127,92 @@ export default function HotelHomePage() {
       .catch(() => {});
   }, []);
 
+  const refreshAvailability = useCallback(async () => {
+    if (!hotelData?.property?.id || !checkIn || !checkOut || checkOut <= checkIn) return;
+    try {
+      const avail = await fetchPublicAvailability({
+        propertyId: hotelData.property.id,
+        checkInDate: checkIn,
+        checkOutDate: checkOut,
+        adults: guests,
+        children: 0,
+        rooms: 1,
+      });
+      setAvailability(avail);
+    } catch {
+      // keep previous availability snapshot on transient errors
+    }
+  }, [hotelData?.property?.id, checkIn, checkOut, guests]);
+
+  useEffect(() => {
+    void refreshAvailability();
+  }, [refreshAvailability]);
+
+  useAutoRefresh(refreshAvailability, 15000, Boolean(hotelData?.property?.id));
+
   const property = hotelData?.property;
   const brandName = property?.name || 'Sylvana House';
 
+  const availByRoomId = new Map(
+    (availability?.roomTypes ?? []).map((rt) => [rt.id, rt]),
+  );
+
+  const totalRoomsCount =
+    hotelData?.roomTypes?.reduce((sum, rt) => sum + (rt.activeRoomCount || 0), 0) || 18;
+  const totalOpenForDates = availability
+    ? availability.roomTypes.reduce((sum, rt) => sum + (rt.availableRoomsCount || 0), 0)
+    : null;
+
   const roomsList =
     hotelData?.roomTypes?.length
-      ? hotelData.roomTypes.map((rt, idx) => ({
-          id: rt.id,
-          code: rt.code,
-          name: rt.name,
-          badge: `${(rt as { availableUnits?: number }).availableUnits ?? rt.maxOccupancy ?? 4} Units`,
-          rate: Number(rt.baseRate),
-          gstRate: roomGstPct / 100,
-          image: DEMO_ROOMS[idx % DEMO_ROOMS.length].image,
-          desc: rt.description || DEMO_ROOMS[idx % DEMO_ROOMS.length].desc,
-        }))
-      : DEMO_ROOMS.map((r) => ({ ...r, id: '' }));
+      ? hotelData.roomTypes.map((rt, idx) => {
+          const live = availByRoomId.get(rt.id);
+          const availableCount = live ? live.availableRoomsCount : rt.vacantRoomCount;
+          const meetsCapacity = live ? live.meetsCapacity : rt.maxOccupancy >= guests;
+          const isAvailable = live ? live.isAvailable : availableCount > 0 && meetsCapacity;
+          const badge = !live
+            ? `${availableCount} Open · Max ${rt.maxOccupancy}`
+            : availableCount === 0
+              ? 'Sold Out'
+              : !meetsCapacity
+                ? `Max ${rt.maxOccupancy} Guests`
+                : `${availableCount} Available · Max ${rt.maxOccupancy}`;
+          return {
+            id: rt.id,
+            code: rt.code,
+            name: rt.name,
+            badge,
+            availableCount,
+            meetsCapacity,
+            isAvailable,
+            rate: Number(rt.baseRate),
+            gstRate: roomGstPct / 100,
+            image: DEMO_ROOMS[idx % DEMO_ROOMS.length].image,
+            desc: rt.description || DEMO_ROOMS[idx % DEMO_ROOMS.length].desc,
+          };
+        })
+      : DEMO_ROOMS.map((r) => ({
+          ...r,
+          id: '',
+          availableCount: 4,
+          meetsCapacity: true,
+          isAvailable: true,
+        }));
 
-  const activeRoom = roomsList.find((r) => r.code === selectedRoomCode) || roomsList[0];
+  const activeRoom =
+    roomsList.find((r) => r.code === selectedRoomCode) ||
+    roomsList.find((r) => r.isAvailable) ||
+    roomsList[0];
+
+  useEffect(() => {
+    const current = roomsList.find((r) => r.code === selectedRoomCode);
+    if (current && !current.isAvailable) {
+      const nextAvail = roomsList.find((r) => r.isAvailable);
+      if (nextAvail && nextAvail.code !== selectedRoomCode) {
+        setSelectedRoomCode(nextAvail.code);
+      }
+    }
+  }, [availability, guests]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const nights = Math.max(
     1,
@@ -242,8 +314,14 @@ export default function HotelHomePage() {
           </nav>
 
           <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-light-surface border border-light-outline-variant font-mono text-xs">
-            <span className="w-2 h-2 rounded-full bg-success" />
-            18 Rooms · Online Direct
+            <span
+              className={`w-2 h-2 rounded-full ${
+                totalOpenForDates === 0 ? 'bg-error' : 'bg-success'
+              }`}
+            />
+            {totalOpenForDates !== null
+              ? `${totalOpenForDates} / ${totalRoomsCount} Rooms Open`
+              : `${totalRoomsCount} Rooms · Online Direct`}
           </span>
         </div>
       </header>
@@ -369,7 +447,13 @@ export default function HotelHomePage() {
                           alt={room.name}
                           className="h-full w-full object-cover"
                         />
-                        <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-light-surface/90 backdrop-blur-sm border border-light-outline-variant font-mono text-xs">
+                        <span
+                          className={`absolute top-3 left-3 px-2.5 py-1 rounded-full backdrop-blur-sm border font-mono text-xs font-semibold ${
+                            !room.isAvailable
+                              ? 'bg-error text-white border-error'
+                              : 'bg-light-surface/90 border-light-outline-variant text-light-on-surface'
+                          }`}
+                        >
                           {room.badge}
                         </span>
                       </div>
@@ -386,14 +470,23 @@ export default function HotelHomePage() {
                     <div className="px-4 pb-4">
                       <button
                         type="button"
+                        disabled={!room.isAvailable}
                         onClick={() => setSelectedRoomCode(room.code)}
-                        className={`w-full py-2.5 rounded-full text-xs font-semibold ${
-                          isSelected
-                            ? 'bg-light-primary text-light-on-primary'
-                            : 'bg-light-surface-container-low border border-light-outline-variant hover:border-light-primary'
+                        className={`w-full py-2.5 rounded-full text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed ${
+                          !room.isAvailable
+                            ? 'bg-light-surface-container border border-light-outline-variant text-error'
+                            : isSelected
+                              ? 'bg-light-primary text-light-on-primary'
+                              : 'bg-light-surface-container-low border border-light-outline-variant hover:border-light-primary'
                         }`}
                       >
-                        {isSelected ? 'Selected Room' : 'Select Room'}
+                        {!room.isAvailable
+                          ? room.availableCount === 0
+                            ? 'Sold Out'
+                            : 'Exceeds Capacity'
+                          : isSelected
+                            ? 'Selected Room'
+                            : 'Select Room'}
                       </button>
                     </div>
                   </article>
@@ -505,11 +598,15 @@ export default function HotelHomePage() {
 
             <button
               type="button"
-              disabled={proceeding}
+              disabled={proceeding || !activeRoom.isAvailable}
               onClick={handleProceedToBook}
-              className="w-full py-3.5 px-6 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold hover:bg-deep-forest/90 disabled:opacity-60"
+              className="w-full py-3.5 px-6 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold hover:bg-deep-forest/90 disabled:opacity-45 disabled:cursor-not-allowed"
             >
-              {proceeding ? 'Opening Checkout…' : 'Proceed to Book Room'}
+              {!activeRoom.isAvailable
+                ? 'Sold Out for Selected Dates'
+                : proceeding
+                  ? 'Opening Checkout…'
+                  : 'Proceed to Book Room'}
             </button>
           </article>
         </aside>
