@@ -203,6 +203,15 @@ export default function BookingsPage() {
   const [adults, setAdults] = useState('1');
   const [children, setChildren] = useState('0');
   const [specialRequests, setSpecialRequests] = useState('');
+  const [guestMode, setGuestMode] = useState<'existing' | 'new'>('existing');
+  const [newGuestFirstName, setNewGuestFirstName] = useState('');
+  const [newGuestLastName, setNewGuestLastName] = useState('');
+  const [newGuestEmail, setNewGuestEmail] = useState('');
+  const [newGuestPhone, setNewGuestPhone] = useState('');
+  const [mealOptions, setMealOptions] = useState<
+    Array<{ id: string; period: string; name: string; pricePerPersonDay: string | number; servingWindow?: string | null; isActive: boolean }>
+  >([]);
+  const [selectedMeals, setSelectedMeals] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
   // Check-Out Modal state
@@ -256,14 +265,36 @@ export default function BookingsPage() {
     setError(null);
     try {
       const qs = new URLSearchParams({ checkInDate, checkOutDate });
-      const [avail, guestList] = await Promise.all([
+      const [avail, guestList, menuRes] = await Promise.all([
         apiFetch<AvailabilityResponse>(
           `/properties/${selectedPropertyId}/rooms/availability?${qs.toString()}`,
         ),
         hasPermission(PERMISSION_CODES.GUEST_MANAGE)
           ? apiFetch<{ items: GuestOption[] }>('/guests?limit=100')
           : Promise.resolve({ items: [] }),
+        apiFetch<{
+          meals?: Array<{
+            id: string;
+            period: string;
+            name: string;
+            pricePerPersonDay: string | number;
+            servingWindow?: string | null;
+            isActive: boolean;
+          }>;
+        }>(`/properties/${selectedPropertyId}/restaurant/menu`).catch(() => ({ meals: [] })),
       ]);
+      const MEAL_ORDER: Record<string, number> = {
+        BREAKFAST: 1,
+        BRUNCH: 2,
+        LUNCH: 3,
+        SNACKS: 4,
+        DINNER: 5,
+      };
+      setMealOptions(
+        [...(menuRes.meals || [])]
+          .filter((m) => m.isActive !== false)
+          .sort((a, b) => (MEAL_ORDER[a.period] ?? 99) - (MEAL_ORDER[b.period] ?? 99)),
+      );
       setAvailability(avail);
       setGuests(guestList.items);
       if (avail.availableRooms.length > 0) {
@@ -285,24 +316,78 @@ export default function BookingsPage() {
     setSubmitting(true);
     setError(null);
     try {
+      let guestIdToUse = selectedGuestId;
+      if (guestMode === 'new') {
+        const fn = newGuestFirstName.trim();
+        const ln = newGuestLastName.trim();
+        const em = newGuestEmail.trim();
+        const ph = newGuestPhone.replace(/\D/g, '');
+        if (fn.length < 2) {
+          throw new Error('Please enter a valid first name (at least 2 characters).');
+        }
+        if (!ln) {
+          throw new Error('Please enter a valid last name.');
+        }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(em)) {
+          throw new Error('Please enter a valid email address (e.g. name@example.com).');
+        }
+        if (!/^[0-9]{10}$/.test(ph)) {
+          throw new Error('Please enter a valid 10-digit phone number (numbers only).');
+        }
+        const createdGuest = await apiFetch<{ id: string }>('/guests', {
+          method: 'POST',
+          body: JSON.stringify({
+            firstName: fn,
+            lastName: ln,
+            email: em,
+            phone: ph,
+          }),
+        });
+        guestIdToUse = createdGuest.id;
+      }
+
+      const nightsCount = availability?.nights || 1;
+      const totalGuestsCount = Math.max(1, Number(adults) + Number(children));
+      const pickedMeals = mealOptions.filter((m) => selectedMeals.includes(m.period));
+      const mealSubtotal =
+        pickedMeals.reduce((sum, m) => sum + Number(m.pricePerPersonDay), 0) *
+        totalGuestsCount *
+        nightsCount;
+      const mealNote =
+        pickedMeals.length > 0
+          ? `Advance Meals: ${pickedMeals.map((m) => m.name).join(', ')} (${totalGuestsCount} guests × ${nightsCount} nights = ${mealSubtotal.toFixed(2)})`
+          : '';
+      const combinedRequests = [specialRequests.trim(), mealNote].filter(Boolean).join(' | ');
+
       await apiFetch(`/properties/${selectedPropertyId}/bookings`, {
         method: 'POST',
         body: JSON.stringify({
-          guestId: selectedGuestId,
+          guestId: guestIdToUse,
           roomId: selectedRoomId,
           checkInDate,
           checkOutDate,
           adults: Number(adults),
           children: Number(children),
-          specialRequests: specialRequests.trim() || undefined,
+          specialRequests: combinedRequests || undefined,
         }),
       });
       setShowCreate(false);
       setAvailability(null);
       setSpecialRequests('');
+      setSelectedMeals([]);
+      setNewGuestFirstName('');
+      setNewGuestLastName('');
+      setNewGuestEmail('');
+      setNewGuestPhone('');
       await loadBookings();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to create reservation');
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : 'Failed to create reservation',
+      );
     } finally {
       setSubmitting(false);
     }
@@ -596,28 +681,120 @@ export default function BookingsPage() {
 
           {availability && (
             <form onSubmit={handleCreateBooking} className="space-y-4 border-t border-slate-100 pt-4">
-              <div className="text-xs text-slate-600">
-                Stay duration: <span className="font-semibold">{availability.nights} night(s)</span>{' '}
-                · {availability.availableRooms.length} room(s) available
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs text-slate-600">
+                  Stay duration: <span className="font-semibold">{availability.nights} night(s)</span>{' '}
+                  · {availability.availableRooms.length} room(s) available
+                </div>
+                <div className="inline-flex rounded-full bg-slate-100 p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setGuestMode('existing')}
+                    className={`rounded-full px-3 py-1 font-semibold transition-colors ${
+                      guestMode === 'existing'
+                        ? 'bg-slate-900 text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Existing Guest
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGuestMode('new')}
+                    className={`rounded-full px-3 py-1 font-semibold transition-colors ${
+                      guestMode === 'new'
+                        ? 'bg-slate-900 text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    + New Walk-In Guest
+                  </button>
+                </div>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700">Guest</label>
-                  <select
-                    required
-                    value={selectedGuestId}
-                    onChange={(e) => setSelectedGuestId(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
-                  >
-                    {guests.map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {g.firstName} {g.lastName} {g.phone ? `(${g.phone})` : ''}
-                      </option>
-                    ))}
-                  </select>
+              {guestMode === 'new' && (
+                <div className="grid gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      First Name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      minLength={2}
+                      placeholder="First name"
+                      value={newGuestFirstName}
+                      onChange={(e) => setNewGuestFirstName(e.target.value)}
+                      className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Last Name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Last name"
+                      value={newGuestLastName}
+                      onChange={(e) => setNewGuestLastName(e.target.value)}
+                      className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Email Address *
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      placeholder="name@example.com"
+                      value={newGuestEmail}
+                      onChange={(e) => setNewGuestEmail(e.target.value)}
+                      className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Phone Number * (10 digits)
+                    </label>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      required
+                      minLength={10}
+                      maxLength={10}
+                      pattern="[0-9]{10}"
+                      placeholder="9876543210"
+                      value={newGuestPhone}
+                      onChange={(e) =>
+                        setNewGuestPhone(e.target.value.replace(/\D/g, '').slice(0, 10))
+                      }
+                      className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-mono"
+                    />
+                  </div>
                 </div>
-                <div>
+              )}
+
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {guestMode === 'existing' && (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">Guest</label>
+                    <select
+                      required
+                      value={selectedGuestId}
+                      onChange={(e) => setSelectedGuestId(e.target.value)}
+                      className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                    >
+                      {guests.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.firstName} {g.lastName} {g.phone ? `(${g.phone})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div className={guestMode === 'new' ? 'sm:col-span-2' : ''}>
                   <label className="block text-xs font-semibold text-slate-700">Room</label>
                   <select
                     required
@@ -627,7 +804,7 @@ export default function BookingsPage() {
                   >
                     {availability.availableRooms.map((r) => (
                       <option key={r.id} value={r.id}>
-                        Room {r.roomNumber} · {r.roomType.name} ({r.roomType.baseRate}/night)
+                        Room {r.roomNumber} · {r.roomType.name} (₹{r.roomType.baseRate}/night)
                       </option>
                     ))}
                   </select>
@@ -667,6 +844,56 @@ export default function BookingsPage() {
                 </div>
               </div>
 
+              {/* Advance Meal Add-ons */}
+              {mealOptions.length > 0 && (
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-4 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-800">
+                      Advance Meal Add-ons (Per Guest / Day)
+                    </span>
+                    <span className="font-mono text-xs font-semibold text-emerald-800">
+                      {selectedMeals.length > 0
+                        ? `Meals Total: ₹${(
+                            mealOptions
+                              .filter((m) => selectedMeals.includes(m.period))
+                              .reduce((s, m) => s + Number(m.pricePerPersonDay), 0) *
+                            Math.max(1, Number(adults) + Number(children)) *
+                            (availability.nights || 1)
+                          ).toFixed(2)}`
+                        : 'Optional — auto-posted to folio on Check-In'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                    {mealOptions.map((meal) => {
+                      const active = selectedMeals.includes(meal.period);
+                      return (
+                        <button
+                          key={meal.id}
+                          type="button"
+                          onClick={() =>
+                            setSelectedMeals((prev) =>
+                              prev.includes(meal.period)
+                                ? prev.filter((p) => p !== meal.period)
+                                : [...prev, meal.period],
+                            )
+                          }
+                          className={`rounded-lg border px-2.5 py-2 text-left text-xs transition-colors ${
+                            active
+                              ? 'border-slate-900 bg-slate-900 text-white'
+                              : 'border-slate-200 bg-white text-slate-800 hover:border-slate-400'
+                          }`}
+                        >
+                          <div className="font-semibold">{meal.name}</div>
+                          <div className="font-mono text-[11px] opacity-80">
+                            +₹{Number(meal.pricePerPersonDay).toFixed(0)}/day
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
@@ -677,7 +904,11 @@ export default function BookingsPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting || !selectedRoomId || !selectedGuestId}
+                  disabled={
+                    submitting ||
+                    !selectedRoomId ||
+                    (guestMode === 'existing' && !selectedGuestId)
+                  }
                   className="rounded-md bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-50"
                 >
                   {submitting ? 'Booking...' : 'Confirm Reservation'}
