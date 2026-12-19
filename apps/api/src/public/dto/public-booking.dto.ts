@@ -8,6 +8,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -100,8 +101,9 @@ export class CreatePublicBookingDto {
   email!: string;
 
   @IsString()
-  @MinLength(6)
-  @MaxLength(40)
+  @Matches(/^[0-9]{10}$/, {
+    message: 'Phone number must be exactly 10 digits (numbers only)',
+  })
   phone!: string;
 
   @IsOptional()

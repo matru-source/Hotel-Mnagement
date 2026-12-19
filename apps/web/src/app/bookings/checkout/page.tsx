@@ -88,7 +88,7 @@ function CheckoutContent() {
   }, [roomTypeId, propertyId, checkIn, checkOut, adults, children, rooms, meals]);
 
   const selectedRoom = availability?.roomTypes[0] ?? null;
-  const currency = availability?.property.currency || 'USD';
+  const currency = availability?.property.currency || 'INR';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -97,7 +97,7 @@ function CheckoutContent() {
     const trimmedFirst = firstName.trim();
     const trimmedLast = lastName.trim();
     const trimmedEmail = email.trim();
-    const trimmedPhone = phone.trim();
+    const trimmedPhone = phone.replace(/\D/g, '');
     if (trimmedFirst.length < 2) {
       setSubmitError('Please enter a valid first name (minimum 2 characters).');
       return;
@@ -106,8 +106,12 @@ function CheckoutContent() {
       setSubmitError('Please enter your last name.');
       return;
     }
-    if (trimmedPhone.length < 6) {
-      setSubmitError('Please enter a valid contact phone number (minimum 6 characters).');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmedEmail)) {
+      setSubmitError('Please enter a valid email address (e.g. name@example.com).');
+      return;
+    }
+    if (!/^[0-9]{10}$/.test(trimmedPhone)) {
+      setSubmitError('Please enter a valid 10-digit phone number (numbers only).');
       return;
     }
 
@@ -277,6 +281,7 @@ function CheckoutContent() {
                       id="guest-email"
                       type="email"
                       required
+                      placeholder="name@example.com"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-brand-700 focus:outline-none"
@@ -284,16 +289,22 @@ function CheckoutContent() {
                   </div>
                   <div>
                     <label htmlFor="guest-phone" className="block text-xs font-semibold text-slate-700">
-                      Phone Number *
+                      Phone Number * (10 digits)
                     </label>
                     <input
                       id="guest-phone"
                       type="tel"
+                      inputMode="numeric"
                       required
-                      minLength={6}
+                      minLength={10}
+                      maxLength={10}
+                      pattern="[0-9]{10}"
+                      placeholder="9876543210"
                       value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-brand-700 focus:outline-none"
+                      onChange={(e) =>
+                        setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))
+                      }
+                      className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-mono focus:border-brand-700 focus:outline-none"
                     />
                   </div>
                 </div>
