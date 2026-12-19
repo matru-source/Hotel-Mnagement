@@ -812,7 +812,27 @@ export class RestaurantService {
     const order = await this.prisma.foodOrder.findFirst({ where: { id: orderId, propertyId } });
     if (!order) throw new NotFoundException('Order not found');
 
-    return this.prisma.foodCancellationRequest.create({
+    if (
+      order.status === FoodOrderStatus.READY ||
+      order.status === FoodOrderStatus.DELIVERED ||
+      order.status === FoodOrderStatus.CANCELLED ||
+      order.status === FoodOrderStatus.REJECTED
+    ) {
+      throw new BadRequestException(
+        'Food is already prepared or order is closed — cancellation is not allowed.',
+      );
+    }
+
+    const existingPending = await this.prisma.foodCancellationRequest.findFirst({
+      where: { foodOrderId: order.id, status: 'PENDING' },
+    });
+    if (existingPending) {
+      throw new ConflictException(
+        'Cancellation is already requested for this order and is awaiting Admin approval.',
+      );
+    }
+
+    const created = await this.prisma.foodCancellationRequest.create({
       data: {
         organizationId: user.organizationId,
         propertyId,
@@ -821,6 +841,9 @@ export class RestaurantService {
         requestedByUserId: user.sub,
       },
     });
+
+    this.realtime.emitToProperty(propertyId, 'food_order:updated', { orderId: order.id });
+    return created;
   }
 
   async listTables(propertyId: string) {

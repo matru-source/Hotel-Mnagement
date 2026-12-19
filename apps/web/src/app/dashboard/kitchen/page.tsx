@@ -22,6 +22,11 @@ interface FoodOrderDto {
   room?: { roomNumber: string } | null;
   table?: { tableNumber: string } | null;
   items: Array<{ id: string; itemName: string; quantity: number; totalPrice: string | number }>;
+  cancellationRequests?: Array<{
+    id: string;
+    reason: string;
+    status: string;
+  }>;
 }
 
 function getElapsedMinutes(createdAt?: string): number | null {
@@ -355,6 +360,17 @@ export default function KitchenDisplayAndBillingPage() {
                           Note: {ticket.guestNotes}
                         </div>
                       )}
+
+                      {ticket.cancellationRequests?.[0]?.status === 'PENDING' && (
+                        <div className="rounded-lg bg-amber/20 border border-amber/60 px-2.5 py-2 text-xs text-amber space-y-0.5">
+                          <div className="font-semibold">
+                            Cancellation Requested — Waiting for Admin Approval
+                          </div>
+                          <div className="text-[11px] opacity-90">
+                            {ticket.cancellationRequests[0].reason}
+                          </div>
+                        </div>
+                      )}
                     </div>
 
                     {/* Clear 1-Step Primary Action + Cancel */}
@@ -403,7 +419,15 @@ export default function KitchenDisplayAndBillingPage() {
                       )}
 
                       {ticket.status !== 'READY' &&
-                        (cancelTicketId === ticket.id ? (
+                        (ticket.cancellationRequests?.[0]?.status === 'PENDING' ? (
+                          <button
+                            type="button"
+                            disabled
+                            className="w-full py-1.5 rounded-lg border border-amber/50 bg-amber/10 text-amber text-[11px] font-semibold cursor-not-allowed"
+                          >
+                            Cancellation Pending (Admin)
+                          </button>
+                        ) : cancelTicketId === ticket.id ? (
                           <div className="flex gap-1.5">
                             <input
                               type="text"
@@ -619,7 +643,17 @@ export default function KitchenDisplayAndBillingPage() {
                   </button>
 
                   {selectedBillOrder.status !== 'READY' &&
-                    selectedBillOrder.status !== 'DELIVERED' && (
+                    selectedBillOrder.status !== 'DELIVERED' &&
+                    (selectedBillOrder.cancellationRequests?.[0]?.status === 'PENDING' ? (
+                      <div className="rounded-xl bg-amber/20 border border-amber/60 px-3 py-2 text-xs text-amber print:hidden">
+                        <div className="font-semibold">
+                          Cancellation Requested — Waiting for Admin Approval
+                        </div>
+                        <div className="text-[11px] opacity-90">
+                          {selectedBillOrder.cancellationRequests[0].reason}
+                        </div>
+                      </div>
+                    ) : (
                       <div className="pt-2 border-t border-dark-outline-variant flex gap-2 print:hidden">
                         <input
                           type="text"
@@ -636,7 +670,7 @@ export default function KitchenDisplayAndBillingPage() {
                           Request Cancel
                         </button>
                       </div>
-                    )}
+                    ))}
                 </div>
               )}
             </div>
