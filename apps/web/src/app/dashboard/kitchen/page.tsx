@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api-client';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
+import { useActionLock } from '@/hooks/use-action-lock';
 
 interface FoodOrderDto {
   id: string;
@@ -40,6 +41,7 @@ export default function KitchenDisplayAndBillingPage() {
   const [cancelTicketId, setCancelTicketId] = useState<string | null>(null);
   const [ticketCancelReason, setTicketCancelReason] = useState('');
   const [toast, setToast] = useState<string | null>(null);
+  const { runLocked, isBusy } = useActionLock();
 
   const loadOrders = useCallback(async () => {
     if (!selectedPropertyId) return;
@@ -88,16 +90,18 @@ export default function KitchenDisplayAndBillingPage() {
     status: 'ACCEPTED' | 'PREPARING' | 'READY' | 'DELIVERED',
   ) {
     if (!selectedPropertyId) return;
-    try {
-      await apiFetch(
-        `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/kitchen-status`,
-        { method: 'PATCH', body: JSON.stringify({ status }) },
-      );
-      setToast(`Ticket updated to ${status}`);
-      loadOrders();
-    } catch (e) {
-      setToast(e instanceof Error ? e.message : 'Failed to update ticket status');
-    }
+    await runLocked(`stage-${orderId}`, async () => {
+      try {
+        await apiFetch(
+          `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/kitchen-status`,
+          { method: 'PATCH', body: JSON.stringify({ status }) },
+        );
+        setToast(`Ticket updated to ${status}`);
+        loadOrders();
+      } catch (e) {
+        setToast(e instanceof Error ? e.message : 'Failed to update ticket status');
+      }
+    });
   }
 
   async function settleCounterBill(
@@ -105,17 +109,19 @@ export default function KitchenDisplayAndBillingPage() {
     paymentMode: 'CASH' | 'ONLINE' | 'CARD' | 'UPI',
   ) {
     if (!selectedPropertyId) return;
-    try {
-      const updated = await apiFetch<FoodOrderDto>(
-        `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/kitchen-bill`,
-        { method: 'POST', body: JSON.stringify({ paymentMode }) },
-      );
-      setSelectedBillOrder(updated);
-      setToast(`Bill settled via ${paymentMode}. Ready for thermal print.`);
-      loadOrders();
-    } catch (e) {
-      setToast(e instanceof Error ? e.message : 'Failed to settle counter bill');
-    }
+    await runLocked(`bill-${orderId}`, async () => {
+      try {
+        const updated = await apiFetch<FoodOrderDto>(
+          `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/kitchen-bill`,
+          { method: 'POST', body: JSON.stringify({ paymentMode }) },
+        );
+        setSelectedBillOrder(updated);
+        setToast(`Bill settled via ${paymentMode}. Ready for thermal print.`);
+        loadOrders();
+      } catch (e) {
+        setToast(e instanceof Error ? e.message : 'Failed to settle counter bill');
+      }
+    });
   }
 
   async function requestCancel(orderId: string, customReason?: string) {
@@ -124,19 +130,21 @@ export default function KitchenDisplayAndBillingPage() {
       setToast('Enter a cancellation reason (at least 3 characters) first.');
       return;
     }
-    try {
-      await apiFetch(
-        `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/cancel-request`,
-        { method: 'POST', body: JSON.stringify({ reason: reasonToUse }) },
-      );
-      setCancelReason('');
-      setCancelTicketId(null);
-      setTicketCancelReason('');
-      setToast('Cancellation request sent to Super Admin.');
-      loadOrders();
-    } catch (e) {
-      setToast(e instanceof Error ? e.message : 'Failed to request cancellation');
-    }
+    await runLocked(`cancel-${orderId}`, async () => {
+      try {
+        await apiFetch(
+          `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/cancel-request`,
+          { method: 'POST', body: JSON.stringify({ reason: reasonToUse }) },
+        );
+        setCancelReason('');
+        setCancelTicketId(null);
+        setTicketCancelReason('');
+        setToast('Cancellation request sent to Super Admin.');
+        loadOrders();
+      } catch (e) {
+        setToast(e instanceof Error ? e.message : 'Failed to request cancellation');
+      }
+    });
   }
 
   const kitchenTickets = orders.filter((o) =>
@@ -354,37 +362,43 @@ export default function KitchenDisplayAndBillingPage() {
                       {ticket.status === 'SENT_TO_KITCHEN' && (
                         <button
                           type="button"
+                          disabled={isBusy(`stage-${ticket.id}`)}
                           onClick={() => updateStage(ticket.id, 'ACCEPTED')}
-                          className="w-full py-2.5 rounded-xl bg-dark-surface-container border border-dark-primary/50 text-dark-primary text-xs font-semibold hover:bg-dark-primary/15"
+                          className="w-full py-2.5 rounded-xl bg-dark-surface-container border border-dark-primary/50 text-dark-primary text-xs font-semibold hover:bg-dark-primary/15 disabled:opacity-45 disabled:cursor-not-allowed"
                         >
-                          1. Accept Order
+                          {isBusy(`stage-${ticket.id}`) ? 'Updating...' : '1. Accept Order'}
                         </button>
                       )}
                       {ticket.status === 'ACCEPTED' && (
                         <button
                           type="button"
+                          disabled={isBusy(`stage-${ticket.id}`)}
                           onClick={() => updateStage(ticket.id, 'PREPARING')}
-                          className="w-full py-2.5 rounded-xl bg-dark-secondary text-dark-on-secondary text-xs font-semibold hover:opacity-95"
+                          className="w-full py-2.5 rounded-xl bg-dark-secondary text-dark-on-secondary text-xs font-semibold hover:opacity-95 disabled:opacity-45 disabled:cursor-not-allowed"
                         >
-                          2. Start Preparing
+                          {isBusy(`stage-${ticket.id}`) ? 'Updating...' : '2. Start Preparing'}
                         </button>
                       )}
                       {ticket.status === 'PREPARING' && (
                         <button
                           type="button"
+                          disabled={isBusy(`stage-${ticket.id}`)}
                           onClick={() => updateStage(ticket.id, 'READY')}
-                          className="w-full py-2.5 rounded-xl bg-dark-primary text-dark-on-primary text-xs font-semibold hover:opacity-95"
+                          className="w-full py-2.5 rounded-xl bg-dark-primary text-dark-on-primary text-xs font-semibold hover:opacity-95 disabled:opacity-45 disabled:cursor-not-allowed"
                         >
-                          3. Mark Food Ready
+                          {isBusy(`stage-${ticket.id}`) ? 'Updating...' : '3. Mark Food Ready'}
                         </button>
                       )}
                       {ticket.status === 'READY' && (
                         <button
                           type="button"
+                          disabled={isBusy(`stage-${ticket.id}`)}
                           onClick={() => updateStage(ticket.id, 'DELIVERED')}
-                          className="w-full py-2.5 rounded-xl border border-dark-primary text-dark-primary text-xs font-semibold hover:bg-dark-primary/10"
+                          className="w-full py-2.5 rounded-xl border border-dark-primary text-dark-primary text-xs font-semibold hover:bg-dark-primary/10 disabled:opacity-45 disabled:cursor-not-allowed"
                         >
-                          4. Mark Delivered (Clear Ticket)
+                          {isBusy(`stage-${ticket.id}`)
+                            ? 'Updating...'
+                            : '4. Mark Delivered (Clear Ticket)'}
                         </button>
                       )}
 

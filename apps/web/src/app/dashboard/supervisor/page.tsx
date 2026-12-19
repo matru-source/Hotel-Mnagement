@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api-client';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
+import { useActionLock } from '@/hooks/use-action-lock';
 
 interface RoomDto {
   id: string;
@@ -21,6 +22,7 @@ export default function RoomSupervisorPage() {
   const [checklist, setChecklist] = useState<Record<string, Record<string, boolean>>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [toast, setToast] = useState<string | null>(null);
+  const { runLocked } = useActionLock();
 
   const loadRooms = useCallback(async () => {
     if (!selectedPropertyId) return;
@@ -59,19 +61,21 @@ export default function RoomSupervisorPage() {
 
   async function markVerified(roomId: string, roomNumber: string) {
     if (!selectedPropertyId) return;
-    try {
-      await apiFetch(`/properties/${selectedPropertyId}/supervisor/rooms/${roomId}/verify`, {
-        method: 'POST',
-        body: JSON.stringify({
-          checklist: getRoomChecks(roomId),
-          notes: notes[roomId] || undefined,
-        }),
-      });
-      setToast(`Room ${roomNumber} verified and unlocked for Reception.`);
-      loadRooms();
-    } catch (e) {
-      setToast(e instanceof Error ? e.message : `Failed to verify Room ${roomNumber}`);
-    }
+    await runLocked(`verify-${roomId}`, async () => {
+      try {
+        await apiFetch(`/properties/${selectedPropertyId}/supervisor/rooms/${roomId}/verify`, {
+          method: 'POST',
+          body: JSON.stringify({
+            checklist: getRoomChecks(roomId),
+            notes: notes[roomId] || undefined,
+          }),
+        });
+        setToast(`Room ${roomNumber} verified and unlocked for Reception.`);
+        loadRooms();
+      } catch (e) {
+        setToast(e instanceof Error ? e.message : `Failed to verify Room ${roomNumber}`);
+      }
+    });
   }
 
   const pendingRooms = rooms.filter((r) => r.cleaningStatus !== 'INSPECTED');

@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api-client';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
+import { useActionLock } from '@/hooks/use-action-lock';
 
 interface TableDto {
   id: string;
@@ -42,6 +43,7 @@ export default function WaiterPage() {
   const [selectedTableId, setSelectedTableId] = useState<string>('');
   const [directQty, setDirectQty] = useState<Record<string, number>>({});
   const [toast, setToast] = useState<string | null>(null);
+  const { runLocked, isBusy } = useActionLock();
 
   const loadData = useCallback(async () => {
     if (!selectedPropertyId) return;
@@ -70,20 +72,22 @@ export default function WaiterPage() {
 
   async function confirmTableQr(orderId: string, tableNumber?: string, approve = true) {
     if (!selectedPropertyId) return;
-    try {
-      await apiFetch(
-        `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/waiter-confirm`,
-        { method: 'POST', body: JSON.stringify({ approve }) },
-      );
-      setToast(
-        approve
-          ? `Table ${tableNumber || ''} order confirmed & sent to Kitchen!`
-          : `Table ${tableNumber || ''} order declined.`,
-      );
-      loadData();
-    } catch (e) {
-      setToast(e instanceof Error ? e.message : 'Failed to update table order');
-    }
+    await runLocked(`confirm-${orderId}`, async () => {
+      try {
+        await apiFetch(
+          `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/waiter-confirm`,
+          { method: 'POST', body: JSON.stringify({ approve }) },
+        );
+        setToast(
+          approve
+            ? `Table ${tableNumber || ''} order confirmed & sent to Kitchen!`
+            : `Table ${tableNumber || ''} order declined.`,
+        );
+        loadData();
+      } catch (e) {
+        setToast(e instanceof Error ? e.message : 'Failed to update table order');
+      }
+    });
   }
 
   async function sendDirectOrder() {
@@ -95,31 +99,35 @@ export default function WaiterPage() {
       setToast('Tap at least one dish first.');
       return;
     }
-    try {
-      await apiFetch(`/properties/${selectedPropertyId}/restaurant/orders/waiter-direct`, {
-        method: 'POST',
-        body: JSON.stringify({ tableId: selectedTableId, items }),
-      });
-      setDirectQty({});
-      setToast('Direct order sent straight to Kitchen!');
-      loadData();
-    } catch (e) {
-      setToast(e instanceof Error ? e.message : 'Failed to send direct order');
-    }
+    await runLocked('direct-order', async () => {
+      try {
+        await apiFetch(`/properties/${selectedPropertyId}/restaurant/orders/waiter-direct`, {
+          method: 'POST',
+          body: JSON.stringify({ tableId: selectedTableId, items }),
+        });
+        setDirectQty({});
+        setToast('Direct order sent straight to Kitchen!');
+        loadData();
+      } catch (e) {
+        setToast(e instanceof Error ? e.message : 'Failed to send direct order');
+      }
+    });
   }
 
   async function markDelivered(orderId: string) {
     if (!selectedPropertyId) return;
-    try {
-      await apiFetch(
-        `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/mark-served`,
-        { method: 'POST' },
-      );
-      setToast('Order marked Served / Delivered.');
-      loadData();
-    } catch (e) {
-      setToast(e instanceof Error ? e.message : 'Failed to mark order delivered');
-    }
+    await runLocked(`serve-${orderId}`, async () => {
+      try {
+        await apiFetch(
+          `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/mark-served`,
+          { method: 'POST' },
+        );
+        setToast('Order marked Served / Delivered.');
+        loadData();
+      } catch (e) {
+        setToast(e instanceof Error ? e.message : 'Failed to mark order delivered');
+      }
+    });
   }
 
   const pendingWaiter = orders.filter((o) => o.status === 'PENDING_WAITER');
@@ -322,10 +330,11 @@ export default function WaiterPage() {
                   </div>
                   <button
                     type="button"
+                    disabled={isBusy(`serve-${order.id}`)}
                     onClick={() => markDelivered(order.id)}
-                    className="px-4 py-2 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold"
+                    className="px-4 py-2 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed"
                   >
-                    Mark Served
+                    {isBusy(`serve-${order.id}`) ? 'Updating...' : 'Mark Served'}
                   </button>
                 </div>
               ))

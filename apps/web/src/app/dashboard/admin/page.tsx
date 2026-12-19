@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api-client';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
+import { useActionLock } from '@/hooks/use-action-lock';
 
 interface ApprovalsResponse {
   foodCancellations: Array<{
@@ -108,6 +109,7 @@ export default function SuperAdminDashboardPage() {
   const [settingsSavedMsg, setSettingsSavedMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const { runLocked } = useActionLock();
 
   const loadAll = useCallback(async () => {
     if (!selectedPropertyId) return;
@@ -176,47 +178,53 @@ export default function SuperAdminDashboardPage() {
 
   async function reviewFoodCancel(id: string, approve: boolean) {
     if (!selectedPropertyId) return;
-    setError(null);
-    try {
-      await apiFetch(
-        `/properties/${selectedPropertyId}/admin/approvals/food-cancellation/${id}`,
-        { method: 'POST', body: JSON.stringify({ approve }) },
-      );
-      setToast(approve ? 'Food cancellation approved (₹0 charge).' : 'Food cancellation rejected.');
-      loadAll();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Action blocked');
-    }
+    await runLocked(`food-cancel-${id}`, async () => {
+      setError(null);
+      try {
+        await apiFetch(
+          `/properties/${selectedPropertyId}/admin/approvals/food-cancellation/${id}`,
+          { method: 'POST', body: JSON.stringify({ approve }) },
+        );
+        setToast(approve ? 'Food cancellation approved (₹0 charge).' : 'Food cancellation rejected.');
+        loadAll();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Action blocked');
+      }
+    });
   }
 
   async function reviewRoomCancel(id: string, approve: boolean) {
     if (!selectedPropertyId) return;
-    setError(null);
-    try {
-      await apiFetch(
-        `/properties/${selectedPropertyId}/admin/approvals/room-cancellation/${id}`,
-        { method: 'POST', body: JSON.stringify({ approve }) },
-      );
-      setToast(approve ? 'Room cancellation approved.' : 'Room cancellation rejected.');
-      loadAll();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to review room cancellation');
-    }
+    await runLocked(`room-cancel-${id}`, async () => {
+      setError(null);
+      try {
+        await apiFetch(
+          `/properties/${selectedPropertyId}/admin/approvals/room-cancellation/${id}`,
+          { method: 'POST', body: JSON.stringify({ approve }) },
+        );
+        setToast(approve ? 'Room cancellation approved.' : 'Room cancellation rejected.');
+        loadAll();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Failed to review room cancellation');
+      }
+    });
   }
 
   async function reviewPo(poId: string, approve: boolean) {
     if (!selectedPropertyId) return;
-    setError(null);
-    try {
-      await apiFetch(
-        `/properties/${selectedPropertyId}/procurement/purchase-orders/${poId}/approve`,
-        { method: 'POST', body: JSON.stringify({ approve }) },
-      );
-      setToast(approve ? 'Purchase Order approved for receiving.' : 'Purchase Order rejected.');
-      loadAll();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to review purchase order');
-    }
+    await runLocked(`po-${poId}`, async () => {
+      setError(null);
+      try {
+        await apiFetch(
+          `/properties/${selectedPropertyId}/procurement/purchase-orders/${poId}/approve`,
+          { method: 'POST', body: JSON.stringify({ approve }) },
+        );
+        setToast(approve ? 'Purchase Order approved for receiving.' : 'Purchase Order rejected.');
+        loadAll();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Failed to review purchase order');
+      }
+    });
   }
 
   async function saveSettings(e: React.FormEvent) {

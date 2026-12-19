@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api-client';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
+import { useActionLock } from '@/hooks/use-action-lock';
 
 interface FoodOrderDto {
   id: string;
@@ -38,6 +39,7 @@ export default function ReceptionQrOrdersPage() {
   const [bookings, setBookings] = useState<BookingDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
+  const { runLocked, isBusy } = useActionLock();
   const [cancelReason, setCancelReason] = useState<Record<string, string>>({});
 
   const loadData = useCallback(async (silent = false) => {
@@ -69,47 +71,53 @@ export default function ReceptionQrOrdersPage() {
 
   async function confirmRoomQr(orderId: string, approve: boolean) {
     if (!selectedPropertyId) return;
-    try {
-      await apiFetch(
-        `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/reception-confirm`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ approve }),
-        },
-      );
-      setToast(approve ? 'Order confirmed & sent to Kitchen!' : 'Order rejected.');
-      loadData(true);
-    } catch (e) {
-      setToast(e instanceof Error ? e.message : 'Failed to update Room QR order');
-    }
+    await runLocked(`qr-${orderId}`, async () => {
+      try {
+        await apiFetch(
+          `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/reception-confirm`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ approve }),
+          },
+        );
+        setToast(approve ? 'Order confirmed & sent to Kitchen!' : 'Order rejected.');
+        loadData(true);
+      } catch (e) {
+        setToast(e instanceof Error ? e.message : 'Failed to update Room QR order');
+      }
+    });
   }
 
   async function extendStay(bookingId: string) {
     if (!selectedPropertyId) return;
-    try {
-      await apiFetch(`/properties/${selectedPropertyId}/bookings/${bookingId}/extend`, {
-        method: 'POST',
-        body: JSON.stringify({ extraNights: 1 }),
-      });
-      setToast('Stay extended by +1 night.');
-      loadData();
-    } catch (e) {
-      setToast(e instanceof Error ? e.message : 'Unable to extend stay');
-    }
+    await runLocked(`ext-${bookingId}`, async () => {
+      try {
+        await apiFetch(`/properties/${selectedPropertyId}/bookings/${bookingId}/extend`, {
+          method: 'POST',
+          body: JSON.stringify({ extraNights: 1 }),
+        });
+        setToast('Stay extended by +1 night.');
+        loadData(true);
+      } catch (e) {
+        setToast(e instanceof Error ? e.message : 'Unable to extend stay');
+      }
+    });
   }
 
   async function applyLateCheckout(bookingId: string) {
     if (!selectedPropertyId) return;
-    try {
-      await apiFetch(
-        `/properties/${selectedPropertyId}/bookings/${bookingId}/apply-late-checkout`,
-        { method: 'POST' },
-      );
-      setToast('Day-2 Late Checkout charge (past 10:15 AM) added to folio.');
-      loadData();
-    } catch (e) {
-      setToast(e instanceof Error ? e.message : 'Could not apply late checkout charge');
-    }
+    await runLocked(`late-${bookingId}`, async () => {
+      try {
+        await apiFetch(
+          `/properties/${selectedPropertyId}/bookings/${bookingId}/apply-late-checkout`,
+          { method: 'POST' },
+        );
+        setToast('Day-2 Late Checkout charge (past 10:15 AM) added to folio.');
+        loadData(true);
+      } catch (e) {
+        setToast(e instanceof Error ? e.message : 'Could not apply late checkout charge');
+      }
+    });
   }
 
   async function requestRoomCancel(bookingId: string) {
@@ -119,16 +127,18 @@ export default function ReceptionQrOrdersPage() {
       setToast('Please enter a reason before requesting room cancellation.');
       return;
     }
-    try {
-      await apiFetch(`/properties/${selectedPropertyId}/bookings/${bookingId}/cancel-request`, {
-        method: 'POST',
-        body: JSON.stringify({ reason }),
-      });
-      setToast('Room cancellation request sent to Super Admin.');
-      setCancelReason((prev) => ({ ...prev, [bookingId]: '' }));
-    } catch (e) {
-      setToast(e instanceof Error ? e.message : 'Failed to request room cancellation');
-    }
+    await runLocked(`rcancel-${bookingId}`, async () => {
+      try {
+        await apiFetch(`/properties/${selectedPropertyId}/bookings/${bookingId}/cancel-request`, {
+          method: 'POST',
+          body: JSON.stringify({ reason }),
+        });
+        setToast('Room cancellation request sent to Super Admin.');
+        setCancelReason((prev) => ({ ...prev, [bookingId]: '' }));
+      } catch (e) {
+        setToast(e instanceof Error ? e.message : 'Failed to request room cancellation');
+      }
+    });
   }
 
   const pendingOrders = orders.filter((o) => o.status === 'PENDING_RECEPTION');
