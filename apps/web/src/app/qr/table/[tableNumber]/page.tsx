@@ -88,16 +88,10 @@ export default function TableQrOrderingPage() {
   );
 
   const loadTableOrders = useCallback(
-    async (explicitIds?: string[]) => {
-      if (typeof window === 'undefined') return;
-      const ids = explicitIds ?? readStoredOrderIds();
-      if (!ids || ids.length === 0) {
-        setOrders([]);
-        return;
-      }
+    async (_explicitIds?: string[]) => {
       try {
         const res = await fetch(
-          `${API_BASE}/public/qr/table/${encodeURIComponent(tableNumber)}/orders?orderIds=${encodeURIComponent(ids.join(','))}`,
+          `${API_BASE}/public/qr/table/${encodeURIComponent(tableNumber)}/orders`,
         );
         if (!res.ok) return;
         const json = (await res.json()) as {
@@ -107,13 +101,11 @@ export default function TableQrOrderingPage() {
         const activeOrders = json.orders || [];
         setOrders(activeOrders);
         setContactPhone(json.contactPhone || null);
-        // Automatically close/remove orders once Kitchen bills (PAID) or cancels them
-        saveActiveOrderIds(activeOrders.map((o) => o.id));
       } catch {
         // ignore silent background errors
       }
     },
-    [tableNumber, readStoredOrderIds, saveActiveOrderIds],
+    [tableNumber],
   );
 
   const handleTrackByOrderNumber = async (e: React.FormEvent) => {

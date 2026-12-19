@@ -375,23 +375,12 @@ export class RestaurantService {
       };
     }
 
-    const ids = (orderIdsCsv || '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter((s) => /^[0-9a-fA-F-]{36}$/.test(s));
-
-    if (ids.length === 0) {
-      return {
-        contactPhone: property.phone || null,
-        orders: [],
-      };
-    }
-
+    // Return all active unbilled orders for this table so scanning the Table QR
+    // always shows open orders until Kitchen bills/pays (PAID) or cancels them.
     const orders = await this.prisma.foodOrder.findMany({
       where: {
         propertyId: property.id,
         tableId: table.id,
-        id: { in: ids },
         paymentStatus: { not: FoodOrderPaymentStatus.PAID },
         status: {
           notIn: [FoodOrderStatus.CANCELLED, FoodOrderStatus.REJECTED],
