@@ -44,6 +44,7 @@ export default function WaiterPage() {
   const [selectedTableId, setSelectedTableId] = useState<string>('');
   const [directQty, setDirectQty] = useState<Record<string, number>>({});
   const [toast, setToast] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const { runLocked, isBusy } = useActionLock();
 
   const loadData = useCallback(async () => {
@@ -74,10 +75,18 @@ export default function WaiterPage() {
   async function confirmTableQr(orderId: string, tableNumber?: string, approve = true) {
     if (!selectedPropertyId) return;
     await runLocked(`confirm-${orderId}`, async () => {
+      setErrorMsg(null);
+      setToast(null);
       try {
         await apiFetch(
           `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/waiter-confirm`,
           { method: 'POST', body: JSON.stringify({ approve }) },
+        );
+        // Immediately remove from local queue so the card vanishes without waiting for refetch
+        setOrders((prev) =>
+          prev.map((o) =>
+            o.id === orderId ? { ...o, status: approve ? 'SENT_TO_KITCHEN' : 'REJECTED' } : o,
+          ),
         );
         setToast(
           approve
@@ -86,7 +95,7 @@ export default function WaiterPage() {
         );
         loadData();
       } catch (e) {
-        setToast(e instanceof Error ? e.message : 'Failed to update table order');
+        setErrorMsg(e instanceof Error ? e.message : 'Failed to update table order');
       }
     });
   }
@@ -97,10 +106,12 @@ export default function WaiterPage() {
       .filter(([, q]) => q > 0)
       .map(([menuItemId, quantity]) => ({ menuItemId, quantity }));
     if (items.length === 0) {
-      setToast('Tap at least one dish first.');
+      setErrorMsg('Tap at least one dish first.');
       return;
     }
     await runLocked('direct-order', async () => {
+      setErrorMsg(null);
+      setToast(null);
       try {
         await apiFetch(`/properties/${selectedPropertyId}/restaurant/orders/waiter-direct`, {
           method: 'POST',
@@ -110,7 +121,7 @@ export default function WaiterPage() {
         setToast('Direct order sent straight to Kitchen!');
         loadData();
       } catch (e) {
-        setToast(e instanceof Error ? e.message : 'Failed to send direct order');
+        setErrorMsg(e instanceof Error ? e.message : 'Failed to send direct order');
       }
     });
   }
@@ -118,15 +129,20 @@ export default function WaiterPage() {
   async function markDelivered(orderId: string) {
     if (!selectedPropertyId) return;
     await runLocked(`serve-${orderId}`, async () => {
+      setErrorMsg(null);
+      setToast(null);
       try {
         await apiFetch(
           `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/mark-served`,
           { method: 'POST' },
         );
+        setOrders((prev) =>
+          prev.map((o) => (o.id === orderId ? { ...o, status: 'DELIVERED' } : o)),
+        );
         setToast('Order marked Served / Delivered.');
         loadData();
       } catch (e) {
-        setToast(e instanceof Error ? e.message : 'Failed to mark order delivered');
+        setErrorMsg(e instanceof Error ? e.message : 'Failed to mark order delivered');
       }
     });
   }
@@ -216,6 +232,12 @@ export default function WaiterPage() {
             </button>
           </div>
         </header>
+
+        {errorMsg && (
+          <div className="rounded-xl bg-error/10 border border-error text-error px-4 py-2.5 text-sm font-medium">
+            {errorMsg}
+          </div>
+        )}
 
         {toast && (
           <div className="rounded-xl bg-success text-white px-4 py-2.5 text-sm">{toast}</div>

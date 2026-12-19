@@ -103,6 +103,9 @@ export async function apiFetch<T>(
         ...rest,
         headers: retryHeaders,
       });
+    } else if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+      clearStoredTokens();
+      window.location.href = '/login?expired=1';
     }
   }
 
