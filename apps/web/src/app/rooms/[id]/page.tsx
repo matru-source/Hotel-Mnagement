@@ -29,6 +29,7 @@ function RoomDetailContent() {
     Math.max(0, Number(searchParams.get('children') || '0') || 0),
   );
   const [rooms, setRooms] = useState(Math.max(1, Number(searchParams.get('rooms') || '1') || 1));
+  const meals = searchParams.get('meals') || '';
 
   const [data, setData] = useState<PublicRoomDetailResponse | null>(null);
   const [availRoom, setAvailRoom] = useState<PublicAvailabilityRoomType | null>(null);
@@ -63,6 +64,7 @@ function RoomDetailContent() {
         adults,
         children,
         rooms,
+        ...(meals ? { meals } : {}),
       });
       setAvailRoom(avail.roomTypes[0] ?? null);
     } catch (err) {
@@ -97,6 +99,7 @@ function RoomDetailContent() {
     rooms: String(rooms),
   });
   if (property?.id) checkoutQuery.set('propertyId', property.id);
+  if (meals) checkoutQuery.set('meals', meals);
 
   return (
     <div className="min-h-screen bg-[#faf8f5] text-slate-900">

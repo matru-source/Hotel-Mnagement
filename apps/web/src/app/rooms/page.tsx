@@ -19,11 +19,25 @@ import {
 } from '@/lib/public-api';
 
 const ROOM_CATEGORY_IMAGES = ['/images/room-suite.jpg', '/images/hero-hotel.jpg'];
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
+
+interface MealPackageOption {
+  id: string;
+  period: string;
+  name: string;
+  servingWindow?: string | null;
+  pricePerPersonDay: string | number;
+  isActive: boolean;
+}
 
 function RoomsCatalogContent() {
   const searchParams = useSearchParams();
 
   const initialPropertyId = searchParams.get('propertyId') || undefined;
+  const initialMealsParam = (searchParams.get('meals') || '')
+    .split(',')
+    .map((m) => m.trim().toUpperCase())
+    .filter(Boolean);
   const [checkIn, setCheckIn] = useState(searchParams.get('checkIn') || getLocalDateOffsetIso(1));
   const [checkOut, setCheckOut] = useState(searchParams.get('checkOut') || getLocalDateOffsetIso(3));
   const [adults, setAdults] = useState(Math.max(1, Number(searchParams.get('adults') || '2') || 2));
@@ -34,6 +48,8 @@ function RoomsCatalogContent() {
     Math.max(1, Number(searchParams.get('rooms') || '1') || 1),
   );
   const [search, setSearch] = useState('');
+  const [mealOptions, setMealOptions] = useState<MealPackageOption[]>([]);
+  const [selectedMeals, setSelectedMeals] = useState<string[]>(initialMealsParam);
 
   const [hotelMeta, setHotelMeta] = useState<PublicHotelResponse | null>(null);
   const [availability, setAvailability] = useState<PublicAvailabilityResponse | null>(null);
@@ -46,9 +62,11 @@ function RoomsCatalogContent() {
     adultsCount: number;
     childrenCount: number;
     roomsCount: number;
+    mealsList?: string[];
   }) => {
     setLoading(true);
     setError(null);
+    const mealsCsv = (params.mealsList ?? selectedMeals).join(',');
     try {
       const [hotel, avail] = await Promise.all([
         hotelMeta ? Promise.resolve(hotelMeta) : fetchPublicHotel(initialPropertyId),
@@ -59,6 +77,7 @@ function RoomsCatalogContent() {
           adults: params.adultsCount,
           children: params.childrenCount,
           rooms: params.roomsCount,
+          ...(mealsCsv ? { meals: mealsCsv } : {}),
         }),
       ]);
       setHotelMeta(hotel);
@@ -68,6 +87,42 @@ function RoomsCatalogContent() {
     } finally {
       setLoading(false);
     }
+  };
+
+  useEffect(() => {
+    const MEAL_ORDER: Record<string, number> = {
+      BREAKFAST: 1,
+      BRUNCH: 2,
+      LUNCH: 3,
+      SNACKS: 4,
+      DINNER: 5,
+    };
+    fetch(`${API_BASE}/public/meals${initialPropertyId ? `?propertyId=${encodeURIComponent(initialPropertyId)}` : ''}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (json?.meals?.length) {
+          const sorted = [...(json.meals as MealPackageOption[])]
+            .filter((m) => m.isActive !== false)
+            .sort((a, b) => (MEAL_ORDER[a.period] ?? 99) - (MEAL_ORDER[b.period] ?? 99));
+          setMealOptions(sorted);
+        }
+      })
+      .catch(() => {});
+  }, [initialPropertyId]);
+
+  const toggleMeal = (period: string) => {
+    const next = selectedMeals.includes(period)
+      ? selectedMeals.filter((m) => m !== period)
+      : [...selectedMeals, period];
+    setSelectedMeals(next);
+    void runSearch({
+      checkInDate: checkIn,
+      checkOutDate: checkOut,
+      adultsCount: adults,
+      childrenCount: children,
+      roomsCount: roomsRequested,
+      mealsList: next,
+    });
   };
 
   useEffect(() => {
@@ -243,6 +298,64 @@ function RoomsCatalogContent() {
           </div>
         </form>
 
+        {/* Advance Meal Add-ons */}
+        {mealOptions.length > 0 && (
+          <section className="mt-6 rounded-xl border border-stone-200 bg-white p-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h2 className="font-serif text-lg font-bold text-slate-900">
+                  Advance Meal Add-ons
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Add dining packages per guest, per day — totals on every room update automatically with dynamic GST.
+                </p>
+              </div>
+              <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-900 border border-emerald-200">
+                {selectedMeals.length} Selected
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+              {mealOptions.map((meal) => {
+                const isSelected = selectedMeals.includes(meal.period);
+                return (
+                  <button
+                    key={meal.id}
+                    type="button"
+                    onClick={() => toggleMeal(meal.period)}
+                    className={`rounded-xl border p-3 text-left transition-all ${
+                      isSelected
+                        ? 'border-brand-800 bg-brand-900/5 ring-1 ring-brand-800'
+                        : 'border-stone-200 bg-stone-50/50 hover:border-brand-700/60'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-sm font-semibold text-slate-900">{meal.name}</span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          isSelected
+                            ? 'bg-brand-800 text-white'
+                            : 'bg-white border border-stone-200 text-slate-600'
+                        }`}
+                      >
+                        {isSelected ? 'Added' : 'Add'}
+                      </span>
+                    </div>
+                    {meal.servingWindow && (
+                      <div className="mt-1 font-mono text-[11px] text-slate-500">
+                        {meal.servingWindow}
+                      </div>
+                    )}
+                    <div className="mt-1.5 font-mono text-xs font-semibold text-amber-700">
+                      +₹{Number(meal.pricePerPersonDay).toFixed(0)}/guest/day
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         {error && (
           <div className="mt-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
             {error}
@@ -308,6 +421,7 @@ function RoomsCatalogContent() {
                 rooms: String(roomsRequested),
               });
               if (property?.id) query.set('propertyId', property.id);
+              if (selectedMeals.length > 0) query.set('meals', selectedMeals.join(','));
               const detailHref = `/rooms/${rt.id}?${query.toString()}`;
               const checkoutHref = `/bookings/checkout?roomTypeId=${encodeURIComponent(rt.id)}&${query.toString()}`;
               const roomImg = ROOM_CATEGORY_IMAGES[idx % ROOM_CATEGORY_IMAGES.length];
