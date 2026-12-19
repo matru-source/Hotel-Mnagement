@@ -19,6 +19,12 @@ interface FoodOrderDto {
   createdAt: string;
   room?: { id: string; roomNumber: string } | null;
   items: Array<{ id: string; itemName: string; quantity: number; totalPrice: string | number }>;
+  cancellationRequests?: Array<{
+    id: string;
+    status: string;
+    reason: string;
+    createdAt: string;
+  }>;
 }
 
 interface BookingDto {
@@ -69,7 +75,7 @@ export default function ReceptionQrOrdersPage() {
 
   useAutoRefresh(() => loadData(true), 15000, Boolean(selectedPropertyId));
 
-  async function confirmRoomQr(orderId: string, approve: boolean) {
+  async function confirmRoomQr(orderId: string) {
     if (!selectedPropertyId) return;
     await runLocked(`qr-${orderId}`, async () => {
       try {
@@ -77,13 +83,39 @@ export default function ReceptionQrOrdersPage() {
           `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/reception-confirm`,
           {
             method: 'POST',
-            body: JSON.stringify({ approve }),
+            body: JSON.stringify({ approve: true }),
           },
         );
-        setToast(approve ? 'Order confirmed & sent to Kitchen!' : 'Order rejected.');
-        loadData(true);
+        setToast('Order confirmed & sent to Kitchen!');
+        await loadData(true);
       } catch (e) {
         setToast(e instanceof Error ? e.message : 'Failed to update Room QR order');
+      }
+    });
+  }
+
+  async function requestRoomQrCancel(orderId: string) {
+    if (!selectedPropertyId) return;
+    const reason = window.prompt('Enter cancellation reason for Admin approval (min 3 chars):');
+    if (!reason || reason.trim().length < 3) {
+      if (reason !== null) {
+        setToast('Cancellation reason must be at least 3 characters.');
+      }
+      return;
+    }
+    await runLocked(`qr-cancel-${orderId}`, async () => {
+      try {
+        await apiFetch(
+          `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/cancel-request`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ reason: reason.trim() }),
+          },
+        );
+        setToast('Cancellation request sent to Super Admin.');
+        await loadData(true);
+      } catch (e) {
+        setToast(e instanceof Error ? e.message : 'Failed to request cancellation');
       }
     });
   }
@@ -214,22 +246,37 @@ export default function ReceptionQrOrdersPage() {
                     {order.guestNotes && (
                       <p className="text-xs text-light-tertiary">Note: {order.guestNotes}</p>
                     )}
+                    {order.cancellationRequests?.[0]?.status === 'PENDING' && (
+                      <p className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-1">
+                        Cancellation Requested — Waiting for Admin Approval ({order.cancellationRequests[0].reason})
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => confirmRoomQr(order.id, true)}
+                      onClick={() => confirmRoomQr(order.id)}
                       className="px-4 py-2 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold hover:bg-deep-forest/90"
                     >
                       Confirm &amp; Send to Kitchen
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => confirmRoomQr(order.id, false)}
-                      className="px-4 py-2 rounded-full bg-light-surface border border-error text-error text-xs font-semibold hover:bg-error/10"
-                    >
-                      Reject
-                    </button>
+                    {order.cancellationRequests?.[0]?.status === 'PENDING' ? (
+                      <button
+                        type="button"
+                        disabled
+                        className="px-4 py-2 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold cursor-not-allowed"
+                      >
+                        Cancellation Pending (Admin)
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => requestRoomQrCancel(order.id)}
+                        className="px-4 py-2 rounded-full bg-light-surface border border-error text-error text-xs font-semibold hover:bg-error/10"
+                      >
+                        Request Cancel (Admin)
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}

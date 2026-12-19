@@ -535,6 +535,11 @@ export class RestaurantService {
     if (order.status !== FoodOrderStatus.PENDING_RECEPTION) {
       throw new ConflictException('Order is not awaiting Reception confirmation');
     }
+    if (!approve) {
+      throw new BadRequestException(
+        'Direct rejection is disabled. Please submit a cancellation request for Admin approval.',
+      );
+    }
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const nextStatus = approve ? FoodOrderStatus.SENT_TO_KITCHEN : FoodOrderStatus.REJECTED;
