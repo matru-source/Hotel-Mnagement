@@ -196,7 +196,7 @@ export default function AdminReportsPage() {
           <div>
             <h1 className="font-headline text-2xl font-semibold">Super Admin Reports</h1>
             <p className="text-sm text-light-on-surface-variant">
-              Revenue &amp; GST, 18-Room Occupancy &amp; Late Checkouts, and Kitchen &amp;
+              Revenue &amp; GST, {occ?.summary?.totalRooms ? `${occ.summary.totalRooms}-Room` : 'Room'} Occupancy &amp; Late Checkouts, and Kitchen &amp;
               Procurement Analytics.
             </p>
           </div>

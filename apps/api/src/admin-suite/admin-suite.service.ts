@@ -387,7 +387,6 @@ export class AdminSuiteService {
         where: { propertyId },
         include: { folio: { select: { folioNumber: true } } },
         orderBy: { paidAt: 'desc' },
-        take: 100,
       }),
       this.prisma.foodOrder.findMany({
         where: { propertyId, status: { notIn: [FoodOrderStatus.CANCELLED, FoodOrderStatus.REJECTED] } },
@@ -396,7 +395,6 @@ export class AdminSuiteService {
           table: { select: { tableNumber: true } },
         },
         orderBy: { createdAt: 'desc' },
-        take: 100,
       }),
       this.prisma.folioLineItem.findMany({
         where: { propertyId, isVoided: false },
@@ -413,7 +411,7 @@ export class AdminSuiteService {
 
     const restaurantRevenue = foodOrders.reduce((acc, o) => acc + Number(o.totalAmount), 0);
     const foodGstCollected = foodOrders.reduce((acc, o) => acc + Number(o.taxAmount), 0);
-    const roomGstPct = Number(settings?.roomGstPercent ?? 18);
+    const roomGstPct = Number(settings?.roomGstPercent ?? 0);
     const estimatedRoomGst = Number(((roomRevenue * roomGstPct) / 100).toFixed(2));
 
     const paymentBreakdown = {
@@ -454,7 +452,6 @@ export class AdminSuiteService {
           guest: { select: { firstName: true, lastName: true } },
         },
         orderBy: { createdAt: 'desc' },
-        take: 100,
       }),
       this.prisma.roomCancellationRequest.count({
         where: { propertyId, status: ApprovalRequestStatus.APPROVED },
@@ -489,7 +486,6 @@ export class AdminSuiteService {
           table: { select: { tableNumber: true } },
         },
         orderBy: { createdAt: 'desc' },
-        take: 100,
       }),
       this.prisma.foodCancellationRequest.findMany({
         where: { propertyId },
@@ -499,13 +495,11 @@ export class AdminSuiteService {
           reviewedBy: { select: { firstName: true, lastName: true } },
         },
         orderBy: { createdAt: 'desc' },
-        take: 50,
       }),
       this.prisma.purchaseOrder.findMany({
         where: { propertyId },
         include: { supplier: { select: { name: true } } },
         orderBy: { createdAt: 'desc' },
-        take: 50,
       }),
       this.prisma.inventoryItem.findMany({ where: { propertyId, isActive: true } }),
     ]);
