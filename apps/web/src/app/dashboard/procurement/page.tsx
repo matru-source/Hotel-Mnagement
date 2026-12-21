@@ -33,6 +33,10 @@ interface PoDto {
 
 export default function ProcurementPage() {
   const { selectedPropertyId } = useAuth();
+  const [activeTab, setActiveTab] = useState<'procurement' | 'stock'>('procurement');
+  const [stockSearch, setStockSearch] = useState('');
+  const [stockStatusFilter, setStockStatusFilter] = useState<'ALL' | 'LOW' | 'IN_STOCK'>('ALL');
+  const [stockPage, setStockPage] = useState(1);
   const [category, setCategory] = useState<'ALL' | 'KITCHEN' | 'ROOMS'>('ALL');
   const [inventory, setInventory] = useState<InventoryDto[]>([]);
   const [suppliers, setSuppliers] = useState<SupplierDto[]>([]);
@@ -235,13 +239,44 @@ export default function ProcurementPage() {
           </div>
         )}
 
+        {/* Tab Switcher */}
+        <div className="flex flex-wrap gap-2 border-b border-light-outline-variant pb-3">
+          <button
+            type="button"
+            onClick={() => setActiveTab('procurement')}
+            className={`px-4 py-2 rounded-full text-xs font-semibold transition-colors ${
+              activeTab === 'procurement'
+                ? 'bg-light-primary text-light-on-primary'
+                : 'bg-light-surface border border-light-outline-variant hover:border-light-primary'
+            }`}
+          >
+            Procurement &amp; POs
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('stock');
+              setStockPage(1);
+            }}
+            className={`px-4 py-2 rounded-full text-xs font-semibold transition-colors ${
+              activeTab === 'stock'
+                ? 'bg-light-primary text-light-on-primary'
+                : 'bg-light-surface border border-light-outline-variant hover:border-light-primary'
+            }`}
+          >
+            All Inventory &amp; Stock ({inventory.length})
+          </button>
+        </div>
+
         {loading && inventory.length === 0 && (
           <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-6 text-sm text-light-on-surface-variant">
             Loading inventory and purchase orders…
           </div>
         )}
 
-        {/* Low Stock Highlights */}
+        {activeTab === 'procurement' && (
+          <>
+            {/* Low Stock Highlights */}
         {lowStockItems.length > 0 && (
           <section className="rounded-2xl bg-amber/15 border border-amber p-4 space-y-3">
             <h2 className="font-headline text-base font-semibold text-dark-on-secondary">
@@ -367,74 +402,6 @@ export default function ProcurementPage() {
           )}
         </section>
 
-        {/* All Inventory Items & Current Stock */}
-        <section className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-headline text-lg font-semibold">
-              All Inventory Items &amp; Current Stock ({inventory.length})
-            </h2>
-            <span className="text-xs text-light-tertiary">
-              Filtered by: {category === 'ALL' ? 'All Items' : category === 'KITCHEN' ? 'Kitchen & Restaurant' : 'Hotel Rooms'}
-            </span>
-          </div>
-          {inventory.length === 0 ? (
-            <p className="text-sm text-light-tertiary">No inventory items found in this category.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-light-outline-variant text-xs uppercase text-light-tertiary">
-                  <tr>
-                    <th className="py-2 pr-4">Item &amp; SKU</th>
-                    <th className="py-2 pr-4">Category</th>
-                    <th className="py-2 pr-4">Current Stock</th>
-                    <th className="py-2 pr-4">Min Threshold</th>
-                    <th className="py-2 pr-4">Unit Cost</th>
-                    <th className="py-2">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-light-outline-variant">
-                  {inventory.map((item) => {
-                    const isLow = item.isLowStock;
-                    return (
-                      <tr key={item.id}>
-                        <td className="py-2.5 pr-4">
-                          <div className="font-semibold">{item.name}</div>
-                          <div className="text-xs font-mono text-light-tertiary">{item.sku}</div>
-                        </td>
-                        <td className="py-2.5 pr-4">
-                          <span className="px-2 py-0.5 rounded-full bg-light-surface-container text-xs">
-                            {item.category}
-                          </span>
-                        </td>
-                        <td className="py-2.5 pr-4 font-mono font-semibold">
-                          {item.currentStock} {item.unit}
-                        </td>
-                        <td className="py-2.5 pr-4 font-mono text-light-tertiary">
-                          {item.minStockThreshold} {item.unit}
-                        </td>
-                        <td className="py-2.5 pr-4 font-mono">
-                          ₹{Number(item.unitCost).toFixed(2)}
-                        </td>
-                        <td className="py-2.5">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
-                              isLow
-                                ? 'bg-red-50 text-red-700 border border-red-200'
-                                : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            }`}
-                          >
-                            {isLow ? 'LOW STOCK' : 'IN STOCK'}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-
         {/* Add Supplier & Add Inventory Item */}
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <form
@@ -531,6 +498,143 @@ export default function ProcurementPage() {
             </button>
           </form>
         </section>
+          </>
+        )}
+
+        {activeTab === 'stock' && (() => {
+          const PAGE_SIZE = 10;
+          const q = stockSearch.trim().toLowerCase();
+          const filtered = inventory.filter((item) => {
+            const matchesSearch =
+              !q ||
+              item.name.toLowerCase().includes(q) ||
+              item.sku.toLowerCase().includes(q);
+            const matchesStatus =
+              stockStatusFilter === 'ALL' ||
+              (stockStatusFilter === 'LOW' && item.isLowStock) ||
+              (stockStatusFilter === 'IN_STOCK' && !item.isLowStock);
+            return matchesSearch && matchesStatus;
+          });
+          const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+          const safePage = Math.min(stockPage, totalPages);
+          const paginated = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
+          return (
+            <section className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="font-headline text-lg font-semibold">
+                  All Inventory Items &amp; Current Stock ({filtered.length})
+                </h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    placeholder="Search item name or SKU..."
+                    value={stockSearch}
+                    onChange={(e) => {
+                      setStockSearch(e.target.value);
+                      setStockPage(1);
+                    }}
+                    className="rounded-full border border-light-outline-variant bg-light-surface px-4 py-1.5 text-xs w-56"
+                  />
+                  <select
+                    value={stockStatusFilter}
+                    onChange={(e) => {
+                      setStockStatusFilter(e.target.value as 'ALL' | 'LOW' | 'IN_STOCK');
+                      setStockPage(1);
+                    }}
+                    className="rounded-full border border-light-outline-variant bg-light-surface px-3 py-1.5 text-xs font-semibold"
+                  >
+                    <option value="ALL">All Statuses</option>
+                    <option value="LOW">Low Stock Only</option>
+                    <option value="IN_STOCK">In Stock Only</option>
+                  </select>
+                </div>
+              </div>
+
+              {paginated.length === 0 ? (
+                <p className="text-sm text-light-tertiary py-4">
+                  No inventory items match your search or filter.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-light-outline-variant text-xs uppercase text-light-tertiary">
+                      <tr>
+                        <th className="py-2 pr-4">Item &amp; SKU</th>
+                        <th className="py-2 pr-4">Category</th>
+                        <th className="py-2 pr-4">Current Stock</th>
+                        <th className="py-2 pr-4">Min Threshold</th>
+                        <th className="py-2 pr-4">Unit Cost</th>
+                        <th className="py-2">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-light-outline-variant">
+                      {paginated.map((item) => (
+                        <tr key={item.id}>
+                          <td className="py-2.5 pr-4">
+                            <div className="font-semibold">{item.name}</div>
+                            <div className="text-xs font-mono text-light-tertiary">{item.sku}</div>
+                          </td>
+                          <td className="py-2.5 pr-4">
+                            <span className="px-2 py-0.5 rounded-full bg-light-surface-container text-xs">
+                              {item.category}
+                            </span>
+                          </td>
+                          <td className="py-2.5 pr-4 font-mono font-semibold">
+                            {item.currentStock} {item.unit}
+                          </td>
+                          <td className="py-2.5 pr-4 font-mono text-light-tertiary">
+                            {item.minStockThreshold} {item.unit}
+                          </td>
+                          <td className="py-2.5 pr-4 font-mono">
+                            ₹{Number(item.unitCost).toFixed(2)}
+                          </td>
+                          <td className="py-2.5">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+                                item.isLowStock
+                                  ? 'bg-red-50 text-red-700 border border-red-200'
+                                  : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              }`}
+                            >
+                              {item.isLowStock ? 'LOW STOCK' : 'IN STOCK'}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {totalPages > 1 && (
+                <div className="flex items-center justify-between pt-2 border-t border-light-outline-variant text-xs">
+                  <span className="text-light-tertiary">
+                    Page {safePage} of {totalPages}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={safePage <= 1}
+                      onClick={() => setStockPage((p) => Math.max(1, p - 1))}
+                      className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={safePage >= totalPages}
+                      onClick={() => setStockPage((p) => Math.min(totalPages, p + 1))}
+                      className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+          );
+        })()}
       </div>
   );
 }
