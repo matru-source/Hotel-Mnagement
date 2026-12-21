@@ -767,7 +767,10 @@ export class BookingsService {
 
         await tx.room.update({
           where: { id: room.id },
-          data: { occupancyStatus: RoomOccupancyStatus.OCCUPIED },
+          data: {
+            occupancyStatus: RoomOccupancyStatus.OCCUPIED,
+            cleaningStatus: RoomCleaningStatus.CLEAN,
+          },
         });
 
         const uniqueStayId = `STY-${Math.floor(1000 + Math.random() * 9000)}`;
@@ -951,6 +954,12 @@ export class BookingsService {
         if (booking.status !== BookingStatus.CHECKED_IN) {
           throw new ConflictException(
             `Only CHECKED_IN bookings can be checked out (current status: ${booking.status})`,
+          );
+        }
+
+        if (room.cleaning_status !== RoomCleaningStatus.INSPECTED) {
+          throw new ConflictException(
+            `Room ${room.room_number} must be verified by Room Staff / Supervisor (Mark Room Verified & Ready) before Check-Out (current: ${room.cleaning_status}).`,
           );
         }
 
