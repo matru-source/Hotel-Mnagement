@@ -253,7 +253,7 @@ export default function AdminReportsPage() {
                 : 'bg-light-surface border border-light-outline-variant'
             }`}
           >
-            2. 18-Room Occupancy &amp; Housekeeping
+            2. {occ?.summary?.totalRooms ? `${occ.summary.totalRooms}-Room` : 'Room'} Occupancy &amp; Housekeeping
           </button>
           <button
             type="button"
@@ -380,7 +380,72 @@ export default function AdminReportsPage() {
         )}
 
         {/* REPORT 1: REVENUE & GST */}
-        {tab === 'revenue' && rev && (
+        {tab === 'revenue' && rev && (() => {
+          const fBills = (rev.recentFoodBills || []).filter((b: any) =>
+            matchesDateFilter(b.createdAt),
+          );
+          const fBookings = (occ?.bookings || []).filter((b: any) =>
+            matchesDateFilter(b.checkInDate || b.createdAt),
+          );
+          const fPayments = (rev.recentPayments || []).filter((p: any) =>
+            matchesDateFilter(p.paidAt || p.createdAt),
+          );
+          const allFoodGst = (rev.recentFoodBills || []).reduce(
+            (s: number, b: any) => s + Number(b.taxAmount || 0),
+            0,
+          );
+          const impliedRoomGstRate =
+            rev.summary.roomRevenue > 0
+              ? Math.max(0, rev.summary.totalGstCollected - allFoodGst) / rev.summary.roomRevenue
+              : 0;
+
+          const displayRestaurantRev = hasDateFilter
+            ? fBills.reduce((s: number, b: any) => s + Number(b.totalAmount || 0), 0)
+            : Number(rev.summary.restaurantRevenue || 0);
+          const displayRoomRev = hasDateFilter
+            ? fBookings
+                .filter((b: any) => b.status !== 'CANCELLED')
+                .reduce(
+                  (s: number, b: any) =>
+                    s + Number(b.nightlyRate || 0) * Math.max(1, Number(b.nights || 1)),
+                  0,
+                )
+            : Number(rev.summary.roomRevenue || 0);
+          const displayTotalRev = hasDateFilter
+            ? displayRoomRev + displayRestaurantRev
+            : Number(rev.summary.totalRevenue || 0);
+          const fFoodGst = fBills.reduce((s: number, b: any) => s + Number(b.taxAmount || 0), 0);
+          const displayGst = hasDateFilter
+            ? fFoodGst + displayRoomRev * impliedRoomGstRate
+            : Number(rev.summary.totalGstCollected || 0);
+
+          const displayOnline = hasDateFilter
+            ? fBills
+                .filter((o: any) => o.paymentMode === 'ONLINE')
+                .reduce((a: number, b: any) => a + Number(b.totalAmount || 0), 0)
+            : Number(rev.paymentBreakdown.ONLINE || 0);
+          const displayCash = hasDateFilter
+            ? fPayments
+                .filter((p: any) => p.method === 'CASH')
+                .reduce((a: number, b: any) => a + Number(b.amount || 0), 0) +
+              fBills
+                .filter((o: any) => o.paymentMode === 'CASH' && o.paymentStatus === 'PAID')
+                .reduce((a: number, b: any) => a + Number(b.totalAmount || 0), 0)
+            : Number(rev.paymentBreakdown.CASH || 0);
+          const displayCardUpi = hasDateFilter
+            ? fPayments
+                .filter((p: any) => p.method === 'CARD' || p.method === 'MOBILE_WALLET')
+                .reduce((a: number, b: any) => a + Number(b.amount || 0), 0) +
+              fBills
+                .filter(
+                  (o: any) =>
+                    (o.paymentMode === 'CARD' || o.paymentMode === 'UPI') &&
+                    o.paymentStatus === 'PAID',
+                )
+                .reduce((a: number, b: any) => a + Number(b.totalAmount || 0), 0)
+            : Number(rev.paymentBreakdown.CARD_UPI || 0);
+
+          return (
           <div className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
@@ -388,7 +453,7 @@ export default function AdminReportsPage() {
                   Total Revenue
                 </div>
                 <div className="font-mono text-2xl font-semibold text-light-primary mt-1">
-                  ₹{rev.summary.totalRevenue}
+                  ₹{displayTotalRev.toFixed(2)}
                 </div>
               </div>
               <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
@@ -396,7 +461,7 @@ export default function AdminReportsPage() {
                   Room + Day-2 Late Revenue
                 </div>
                 <div className="font-mono text-2xl font-semibold mt-1">
-                  ₹{rev.summary.roomRevenue}
+                  ₹{displayRoomRev.toFixed(2)}
                 </div>
               </div>
               <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
@@ -404,7 +469,7 @@ export default function AdminReportsPage() {
                   Restaurant &amp; Room Service
                 </div>
                 <div className="font-mono text-2xl font-semibold mt-1">
-                  ₹{rev.summary.restaurantRevenue}
+                  ₹{displayRestaurantRev.toFixed(2)}
                 </div>
               </div>
               <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
@@ -412,7 +477,7 @@ export default function AdminReportsPage() {
                   Total GST Collected
                 </div>
                 <div className="font-mono text-2xl font-semibold text-light-tertiary mt-1">
-                  ₹{rev.summary.totalGstCollected}
+                  ₹{displayGst.toFixed(2)}
                 </div>
               </div>
             </div>
@@ -421,13 +486,13 @@ export default function AdminReportsPage() {
               <h2 className="font-headline text-lg font-semibold mb-3">Payment Method Breakdown</h2>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 font-mono text-sm">
                 <div className="p-3 rounded-xl bg-light-surface-container-low">
-                  Online: ₹{rev.paymentBreakdown.ONLINE.toFixed(2)}
+                  Online: ₹{displayOnline.toFixed(2)}
                 </div>
                 <div className="p-3 rounded-xl bg-light-surface-container-low">
-                  Cash: ₹{rev.paymentBreakdown.CASH.toFixed(2)}
+                  Cash: ₹{displayCash.toFixed(2)}
                 </div>
                 <div className="p-3 rounded-xl bg-light-surface-container-low">
-                  Card / UPI: ₹{rev.paymentBreakdown.CARD_UPI.toFixed(2)}
+                  Card / UPI: ₹{displayCardUpi.toFixed(2)}
                 </div>
               </div>
             </div>
@@ -736,10 +801,31 @@ export default function AdminReportsPage() {
               );
             })()}
           </div>
-        )}
+          );
+        })()}
 
         {/* REPORT 2: OCCUPANCY & HOUSEKEEPING */}
-        {tab === 'occupancy' && occ && (
+        {tab === 'occupancy' && occ && (() => {
+          const fOccBookings = (occ.bookings || []).filter((b: any) =>
+            matchesDateFilter(b.checkInDate || b.createdAt),
+          );
+          const occLateCount = hasDateFilter
+            ? fOccBookings.filter((b: any) => b.lateCheckoutApplied).length
+            : occ.summary.lateCheckoutsCount;
+          const occExtCount = hasDateFilter
+            ? fOccBookings.filter((b: any) => b.extendedNights > 0).length
+            : occ.summary.extendedStaysCount;
+          const occCancelCount = hasDateFilter
+            ? fOccBookings.filter((b: any) => b.status === 'CANCELLED').length
+            : occ.summary.approvedRoomCancellations;
+          const occRoomsCount = hasDateFilter
+            ? fOccBookings.filter((b: any) => b.status === 'CHECKED_IN').length
+            : occ.summary.occupiedRooms;
+          const occPct = occ.summary.totalRooms
+            ? Number(((occRoomsCount / occ.summary.totalRooms) * 100).toFixed(1))
+            : 0;
+
+          return (
           <div className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
@@ -747,8 +833,7 @@ export default function AdminReportsPage() {
                   Occupancy ({occ.summary.totalRooms} Rooms)
                 </div>
                 <div className="font-mono text-2xl font-semibold text-light-primary mt-1">
-                  {occ.summary.occupancyPercent}% ({occ.summary.occupiedRooms}/
-                  {occ.summary.totalRooms})
+                  {occPct}% ({occRoomsCount}/{occ.summary.totalRooms})
                 </div>
               </div>
               <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
@@ -756,7 +841,7 @@ export default function AdminReportsPage() {
                   Late Checkouts (&gt;10:15 AM)
                 </div>
                 <div className="font-mono text-2xl font-semibold mt-1">
-                  {occ.summary.lateCheckoutsCount}
+                  {occLateCount}
                 </div>
               </div>
               <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
@@ -764,7 +849,7 @@ export default function AdminReportsPage() {
                   Stay Extensions
                 </div>
                 <div className="font-mono text-2xl font-semibold mt-1">
-                  {occ.summary.extendedStaysCount}
+                  {occExtCount}
                 </div>
               </div>
               <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
@@ -772,13 +857,15 @@ export default function AdminReportsPage() {
                   Room Cancellations
                 </div>
                 <div className="font-mono text-2xl font-semibold mt-1">
-                  {occ.summary.approvedRoomCancellations}
+                  {occCancelCount}
                 </div>
               </div>
             </div>
 
             <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-5">
-              <h2 className="font-headline text-lg font-semibold mb-3">18-Room Live Status</h2>
+              <h2 className="font-headline text-lg font-semibold mb-3">
+                {occ.summary.totalRooms}-Room Live Status
+              </h2>
               <div className="grid grid-cols-3 md:grid-cols-6 gap-2.5">
                 {occ.rooms.map((r: any) => (
                   <div
@@ -786,8 +873,24 @@ export default function AdminReportsPage() {
                     className="rounded-xl border border-light-outline-variant p-2.5 text-xs"
                   >
                     <div className="font-mono font-semibold">{r.roomNumber}</div>
-                    <div className="text-light-on-surface-variant">{r.occupancyStatus}</div>
-                    <div className="text-[11px] font-semibold text-success">{r.cleaningStatus}</div>
+                    <div
+                      className={`text-[11px] font-semibold ${
+                        r.occupancyStatus === 'OCCUPIED' ? 'text-blue-700' : 'text-slate-600'
+                      }`}
+                    >
+                      {r.occupancyStatus}
+                    </div>
+                    <div
+                      className={`text-[11px] font-semibold ${
+                        r.cleaningStatus === 'DIRTY'
+                          ? 'text-red-600'
+                          : r.cleaningStatus === 'CLEAN'
+                            ? 'text-amber-700'
+                            : 'text-emerald-700'
+                      }`}
+                    >
+                      {r.cleaningStatus}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -952,10 +1055,32 @@ export default function AdminReportsPage() {
               );
             })()}
           </div>
-        )}
+          );
+        })()}
 
         {/* REPORT 3: KITCHEN & CANCELLATIONS */}
-        {tab === 'kitchen' && kit && (
+        {tab === 'kitchen' && kit && (() => {
+          const fKitOrders = (rev?.recentFoodBills || []).filter((o: any) =>
+            matchesDateFilter(o.createdAt),
+          );
+          const fKitCancels = (kit.cancellations || []).filter((c: any) =>
+            matchesDateFilter(c.createdAt),
+          );
+          const kpiTotalOrders = hasDateFilter ? fKitOrders.length : kit.summary.totalFoodOrders;
+          const kpiApprovedCancels = hasDateFilter
+            ? fKitCancels.filter((c: any) => c.status === 'APPROVED').length
+            : kit.summary.approvedCancellations;
+          const kpiRoomQr = hasDateFilter
+            ? fKitOrders.filter((o: any) => o.source === 'ROOM_QR').length
+            : kit.summary.sourceBreakdown.ROOM_QR;
+          const kpiTableQr = hasDateFilter
+            ? fKitOrders.filter((o: any) => o.source === 'TABLE_QR').length
+            : kit.summary.sourceBreakdown.TABLE_QR;
+          const kpiWaiter = hasDateFilter
+            ? fKitOrders.filter((o: any) => o.source === 'WAITER_DIRECT').length
+            : kit.summary.sourceBreakdown.WAITER_DIRECT;
+
+          return (
           <div className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
@@ -963,7 +1088,7 @@ export default function AdminReportsPage() {
                   Total Food Orders
                 </div>
                 <div className="font-mono text-2xl font-semibold text-light-primary mt-1">
-                  {kit.summary.totalFoodOrders}
+                  {kpiTotalOrders}
                 </div>
               </div>
               <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
@@ -971,7 +1096,7 @@ export default function AdminReportsPage() {
                   Food Cancellations
                 </div>
                 <div className="font-mono text-2xl font-semibold mt-1">
-                  {kit.summary.approvedCancellations}
+                  {kpiApprovedCancels}
                 </div>
               </div>
             </div>
@@ -982,13 +1107,13 @@ export default function AdminReportsPage() {
               </h2>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 font-mono text-sm">
                 <div className="p-3 rounded-xl bg-light-surface-container-low">
-                  Room QR: {kit.summary.sourceBreakdown.ROOM_QR}
+                  Room QR: {kpiRoomQr}
                 </div>
                 <div className="p-3 rounded-xl bg-light-surface-container-low">
-                  Table QR: {kit.summary.sourceBreakdown.TABLE_QR}
+                  Table QR: {kpiTableQr}
                 </div>
                 <div className="p-3 rounded-xl bg-light-surface-container-low">
-                  Waiter Direct: {kit.summary.sourceBreakdown.WAITER_DIRECT}
+                  Waiter Direct: {kpiWaiter}
                 </div>
               </div>
             </div>
@@ -1164,10 +1289,20 @@ export default function AdminReportsPage() {
               );
             })()}
           </div>
-        )}
+          );
+        })()}
 
         {/* REPORT 4: PROCUREMENT & STOCK */}
         {tab === 'procurement' && kit && (() => {
+          const fPosForKpi = (kit.purchaseOrders || []).filter((po: any) =>
+            matchesDateFilter(po.createdAt),
+          );
+          const kpiPoSpend = hasDateFilter
+            ? fPosForKpi
+                .filter((p: any) => p.status === 'APPROVED' || p.status === 'RECEIVED')
+                .reduce((s: number, p: any) => s + Number(p.totalAmount || 0), 0)
+            : Number(kit.summary.procurementSpend || 0);
+          const kpiPoTotal = fPosForKpi.length;
           const totalStockValuation = invItems.reduce(
             (sum, i) => sum + Number(i.currentStock) * Number(i.unitCost),
             0,
@@ -1197,7 +1332,7 @@ export default function AdminReportsPage() {
                   Procurement Spend (POs)
                 </div>
                 <div className="font-mono text-2xl font-semibold mt-1">
-                  ₹{kit.summary.procurementSpend}
+                  ₹{kpiPoSpend.toFixed(2)}
                 </div>
               </div>
               <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
@@ -1221,7 +1356,7 @@ export default function AdminReportsPage() {
                   Total Purchase Orders
                 </div>
                 <div className="font-mono text-2xl font-semibold mt-1">
-                  {(kit.purchaseOrders || []).length}
+                  {kpiPoTotal}
                 </div>
               </div>
             </div>
