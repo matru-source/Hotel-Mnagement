@@ -20,10 +20,11 @@ function toCsv(rows: Array<Record<string, unknown>>): string {
 
 export default function AdminReportsPage() {
   const { selectedPropertyId } = useAuth();
-  const [tab, setTab] = useState<'revenue' | 'occupancy' | 'kitchen'>('revenue');
+  const [tab, setTab] = useState<'revenue' | 'occupancy' | 'kitchen' | 'procurement'>('revenue');
   const [billsPage, setBillsPage] = useState(1);
   const [staysPage, setStaysPage] = useState(1);
   const [cancelPage, setCancelPage] = useState(1);
+  const [poPage, setPoPage] = useState(1);
   const PAGE_SIZE = 10;
   const [rev, setRev] = useState<any>(null);
   const [occ, setOcc] = useState<any>(null);
@@ -81,6 +82,15 @@ export default function AdminReportsPage() {
         ExtendedNights: b.extendedNights,
       }));
     } else if (tab === 'kitchen' && kit) {
+      rows = (kit.cancellations || []).map((c: any) => ({
+        OrderNumber: c.foodOrder?.orderNumber,
+        Reason: c.reason,
+        Status: c.status,
+        ReviewedBy: c.reviewedBy
+          ? `${c.reviewedBy.firstName} ${c.reviewedBy.lastName}`
+          : 'Pending',
+      }));
+    } else if (tab === 'procurement' && kit) {
       rows = (kit.purchaseOrders || []).map((p: any) => ({
         PONumber: p.poNumber,
         Category: p.category,
@@ -174,7 +184,18 @@ export default function AdminReportsPage() {
                 : 'bg-light-surface border border-light-outline-variant'
             }`}
           >
-            3. Kitchen, Cancellations &amp; Procurement
+            3. Kitchen &amp; Cancellations
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('procurement')}
+            className={`px-4 py-2 rounded-full text-xs font-semibold ${
+              tab === 'procurement'
+                ? 'bg-light-primary text-light-on-primary'
+                : 'bg-light-surface border border-light-outline-variant'
+            }`}
+          >
+            4. Procurement &amp; Stock
           </button>
         </div>
 
@@ -432,10 +453,10 @@ export default function AdminReportsPage() {
           </div>
         )}
 
-        {/* REPORT 3: KITCHEN, CANCELLATIONS & PROCUREMENT */}
+        {/* REPORT 3: KITCHEN & CANCELLATIONS */}
         {tab === 'kitchen' && kit && (
           <div className="space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
                 <div className="text-xs uppercase text-light-on-surface-variant font-semibold">
                   Total Food Orders
@@ -450,22 +471,6 @@ export default function AdminReportsPage() {
                 </div>
                 <div className="font-mono text-2xl font-semibold mt-1">
                   {kit.summary.approvedCancellations}
-                </div>
-              </div>
-              <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
-                <div className="text-xs uppercase text-light-on-surface-variant font-semibold">
-                  Procurement Spend
-                </div>
-                <div className="font-mono text-2xl font-semibold mt-1">
-                  ₹{kit.summary.procurementSpend}
-                </div>
-              </div>
-              <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
-                <div className="text-xs uppercase text-light-on-surface-variant font-semibold">
-                  Low-Stock Alerts
-                </div>
-                <div className="font-mono text-2xl font-semibold text-error mt-1">
-                  {kit.summary.lowStockCount}
                 </div>
               </div>
             </div>
@@ -561,6 +566,115 @@ export default function AdminReportsPage() {
                       type="button"
                       disabled={cancelPage >= Math.ceil(kit.cancellations.length / PAGE_SIZE)}
                       onClick={() => setCancelPage((p) => p + 1)}
+                      className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* REPORT 4: PROCUREMENT & STOCK */}
+        {tab === 'procurement' && kit && (
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
+                <div className="text-xs uppercase text-light-on-surface-variant font-semibold">
+                  Procurement Spend
+                </div>
+                <div className="font-mono text-2xl font-semibold text-light-primary mt-1">
+                  ₹{kit.summary.procurementSpend}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
+                <div className="text-xs uppercase text-light-on-surface-variant font-semibold">
+                  Total Purchase Orders
+                </div>
+                <div className="font-mono text-2xl font-semibold mt-1">
+                  {(kit.purchaseOrders || []).length}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
+                <div className="text-xs uppercase text-light-on-surface-variant font-semibold">
+                  Low-Stock Alerts
+                </div>
+                <div className="font-mono text-2xl font-semibold text-error mt-1">
+                  {kit.summary.lowStockCount}
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-3">
+              <h2 className="font-headline text-lg font-semibold">Purchase Orders Report</h2>
+              {(kit.purchaseOrders || []).length === 0 ? (
+                <p className="text-sm text-light-on-surface-variant">No purchase orders recorded yet.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-light-outline-variant text-xs uppercase text-light-on-surface-variant">
+                      <tr>
+                        <th className="py-2 pr-4">PO #</th>
+                        <th className="py-2 pr-4">Category</th>
+                        <th className="py-2 pr-4">Supplier</th>
+                        <th className="py-2 pr-4">Amount</th>
+                        <th className="py-2 pr-4">Status</th>
+                        <th className="py-2">Created</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-light-outline-variant text-xs">
+                      {kit.purchaseOrders
+                        .slice((poPage - 1) * PAGE_SIZE, poPage * PAGE_SIZE)
+                        .map((po: any) => (
+                        <tr key={po.id}>
+                          <td className="py-2 pr-4 font-mono font-semibold">{po.poNumber}</td>
+                          <td className="py-2 pr-4">{po.category}</td>
+                          <td className="py-2 pr-4">{po.supplier?.name || '—'}</td>
+                          <td className="py-2 pr-4 font-mono font-semibold">
+                            ₹{Number(po.totalAmount).toFixed(2)}
+                          </td>
+                          <td className="py-2 pr-4">
+                            <span
+                              className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                po.status === 'APPROVED' || po.status === 'RECEIVED'
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : po.status === 'REJECTED'
+                                    ? 'bg-red-50 text-red-700 border border-red-200'
+                                    : 'bg-amber-50 text-amber-800 border border-amber-200'
+                              }`}
+                            >
+                              {po.status}
+                            </span>
+                          </td>
+                          <td className="py-2 font-mono text-light-on-surface-variant">
+                            {po.createdAt ? new Date(po.createdAt).toLocaleString() : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {(kit.purchaseOrders || []).length > PAGE_SIZE && (
+                <div className="flex items-center justify-between pt-2 border-t border-light-outline-variant text-xs">
+                  <span className="text-light-on-surface-variant">
+                    Page {poPage} of {Math.ceil(kit.purchaseOrders.length / PAGE_SIZE)}
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={poPage <= 1}
+                      onClick={() => setPoPage((p) => Math.max(1, p - 1))}
+                      className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={poPage >= Math.ceil(kit.purchaseOrders.length / PAGE_SIZE)}
+                      onClick={() => setPoPage((p) => p + 1)}
                       className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
                     >
                       Next
