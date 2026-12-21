@@ -21,6 +21,10 @@ function toCsv(rows: Array<Record<string, unknown>>): string {
 export default function AdminReportsPage() {
   const { selectedPropertyId } = useAuth();
   const [tab, setTab] = useState<'revenue' | 'occupancy' | 'kitchen'>('revenue');
+  const [billsPage, setBillsPage] = useState(1);
+  const [staysPage, setStaysPage] = useState(1);
+  const [cancelPage, setCancelPage] = useState(1);
+  const PAGE_SIZE = 10;
   const [rev, setRev] = useState<any>(null);
   const [occ, setOcc] = useState<any>(null);
   const [kit, setKit] = useState<any>(null);
@@ -251,7 +255,9 @@ export default function AdminReportsPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-light-outline-variant font-mono text-xs">
-                      {rev.recentFoodBills.map((b: any) => (
+                      {rev.recentFoodBills
+                        .slice((billsPage - 1) * PAGE_SIZE, billsPage * PAGE_SIZE)
+                        .map((b: any) => (
                         <tr key={b.id}>
                           <td className="py-2 pr-4 font-semibold">{b.orderNumber}</td>
                           <td className="py-2 pr-4">{b.source}</td>
@@ -263,6 +269,31 @@ export default function AdminReportsPage() {
                       ))}
                     </tbody>
                   </table>
+                </div>
+              )}
+              {(rev.recentFoodBills || []).length > PAGE_SIZE && (
+                <div className="flex items-center justify-between pt-2 border-t border-light-outline-variant text-xs">
+                  <span className="text-light-on-surface-variant">
+                    Page {billsPage} of {Math.ceil(rev.recentFoodBills.length / PAGE_SIZE)}
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={billsPage <= 1}
+                      onClick={() => setBillsPage((p) => Math.max(1, p - 1))}
+                      className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={billsPage >= Math.ceil(rev.recentFoodBills.length / PAGE_SIZE)}
+                      onClick={() => setBillsPage((p) => p + 1)}
+                      className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
+                    >
+                      Next
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -341,19 +372,60 @@ export default function AdminReportsPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-light-outline-variant text-xs">
-                      {occ.bookings.map((b: any) => (
+                      {occ.bookings
+                        .slice((staysPage - 1) * PAGE_SIZE, staysPage * PAGE_SIZE)
+                        .map((b: any) => (
                         <tr key={b.id}>
                           <td className="py-2 pr-4 font-mono font-semibold">{b.bookingNumber}</td>
                           <td className="py-2 pr-4 font-mono">{b.room?.roomNumber}</td>
                           <td className="py-2 pr-4">
                             {b.guest?.firstName} {b.guest?.lastName}
                           </td>
-                          <td className="py-2 pr-4">{b.status}</td>
+                          <td className="py-2 pr-4">
+                            <span
+                              className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                b.status === 'CHECKED_IN'
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : b.status === 'RESERVED'
+                                    ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                    : b.status === 'CANCELLED'
+                                      ? 'bg-red-50 text-red-700 border border-red-200'
+                                      : 'bg-slate-100 text-slate-700 border border-slate-200'
+                              }`}
+                            >
+                              {b.status}
+                            </span>
+                          </td>
                           <td className="py-2">{b.lateCheckoutApplied ? 'Yes (+Day 2)' : 'No'}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
+                </div>
+              )}
+              {(occ.bookings || []).length > PAGE_SIZE && (
+                <div className="flex items-center justify-between pt-2 border-t border-light-outline-variant text-xs">
+                  <span className="text-light-on-surface-variant">
+                    Page {staysPage} of {Math.ceil(occ.bookings.length / PAGE_SIZE)}
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={staysPage <= 1}
+                      onClick={() => setStaysPage((p) => Math.max(1, p - 1))}
+                      className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={staysPage >= Math.ceil(occ.bookings.length / PAGE_SIZE)}
+                      onClick={() => setStaysPage((p) => p + 1)}
+                      className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
+                    >
+                      Next
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -425,19 +497,41 @@ export default function AdminReportsPage() {
                     <thead className="border-b border-light-outline-variant text-xs uppercase text-light-on-surface-variant">
                       <tr>
                         <th className="py-2 pr-4">Order #</th>
+                        <th className="py-2 pr-4">Requested By</th>
                         <th className="py-2 pr-4">Reason</th>
                         <th className="py-2 pr-4">Status</th>
                         <th className="py-2">Reviewed By</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-light-outline-variant text-xs">
-                      {kit.cancellations.map((c: any) => (
+                      {kit.cancellations
+                        .slice((cancelPage - 1) * PAGE_SIZE, cancelPage * PAGE_SIZE)
+                        .map((c: any) => (
                         <tr key={c.id}>
                           <td className="py-2 pr-4 font-mono font-semibold">
                             {c.foodOrder?.orderNumber}
                           </td>
+                          <td className="py-2 pr-4">
+                            {c.reason?.startsWith('[Guest Request]')
+                              ? 'Guest (Mobile QR)'
+                              : c.requestedBy
+                                ? `${c.requestedBy.firstName} ${c.requestedBy.lastName}`
+                                : 'Kitchen / Staff'}
+                          </td>
                           <td className="py-2 pr-4">{c.reason}</td>
-                          <td className="py-2 pr-4 font-semibold">{c.status}</td>
+                          <td className="py-2 pr-4">
+                            <span
+                              className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                c.status === 'APPROVED'
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : c.status === 'REJECTED'
+                                    ? 'bg-red-50 text-red-700 border border-red-200'
+                                    : 'bg-amber-50 text-amber-800 border border-amber-200'
+                              }`}
+                            >
+                              {c.status}
+                            </span>
+                          </td>
                           <td className="py-2">
                             {c.reviewedBy
                               ? `${c.reviewedBy.firstName} ${c.reviewedBy.lastName}`
@@ -447,6 +541,31 @@ export default function AdminReportsPage() {
                       ))}
                     </tbody>
                   </table>
+                </div>
+              )}
+              {(kit.cancellations || []).length > PAGE_SIZE && (
+                <div className="flex items-center justify-between pt-2 border-t border-light-outline-variant text-xs">
+                  <span className="text-light-on-surface-variant">
+                    Page {cancelPage} of {Math.ceil(kit.cancellations.length / PAGE_SIZE)}
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={cancelPage <= 1}
+                      onClick={() => setCancelPage((p) => Math.max(1, p - 1))}
+                      className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={cancelPage >= Math.ceil(kit.cancellations.length / PAGE_SIZE)}
+                      onClick={() => setCancelPage((p) => p + 1)}
+                      className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
+                    >
+                      Next
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
