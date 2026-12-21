@@ -54,6 +54,9 @@ export default function ProcurementPage() {
   const [stockSearch, setStockSearch] = useState('');
   const [stockStatusFilter, setStockStatusFilter] = useState<'ALL' | 'LOW' | 'IN_STOCK'>('ALL');
   const [stockPage, setStockPage] = useState(1);
+  const [usageModalItem, setUsageModalItem] = useState<InventoryDto | null>(null);
+  const [usageQty, setUsageQty] = useState('1');
+  const [usageReason, setUsageReason] = useState('');
   const [category, setCategory] = useState<'ALL' | 'KITCHEN' | 'ROOMS'>('ALL');
   const [inventory, setInventory] = useState<InventoryDto[]>([]);
   const [suppliers, setSuppliers] = useState<SupplierDto[]>([]);
@@ -734,37 +737,13 @@ export default function ProcurementPage() {
                           <td className="py-2.5 text-right">
                             <button
                               type="button"
-                              onClick={async () => {
-                                if (!selectedPropertyId) return;
-                                const qtyStr = window.prompt(
-                                  `Deduct usage for ${item.name} (Available: ${item.currentStock} ${item.unit}):`,
-                                  '1',
-                                );
-                                if (!qtyStr) return;
-                                const qty = Number(qtyStr);
-                                if (!Number.isFinite(qty) || qty <= 0) {
-                                  setError('Please enter a valid positive quantity.');
-                                  return;
-                                }
-                                const reason = window.prompt(
-                                  'Reason (e.g., Kitchen Prep, Room Cleaning, Wastage):',
+                              onClick={() => {
+                                setUsageModalItem(item);
+                                setUsageQty('1');
+                                setUsageReason(
                                   item.category === 'KITCHEN' ? 'Kitchen Prep' : 'Room Cleaning',
                                 );
-                                if (!reason || reason.trim().length < 2) return;
                                 setError(null);
-                                try {
-                                  await apiFetch(
-                                    `/properties/${selectedPropertyId}/procurement/inventory/${item.id}/usage`,
-                                    {
-                                      method: 'POST',
-                                      body: JSON.stringify({ quantity: qty, reason: reason.trim() }),
-                                    },
-                                  );
-                                  setToast(`Deducted ${qty} ${item.unit} of ${item.name}.`);
-                                  loadData(true);
-                                } catch (e) {
-                                  setError(e instanceof Error ? e.message : 'Failed to record usage');
-                                }
                               }}
                               className="px-3 py-1 rounded-full border border-light-outline-variant bg-light-surface text-xs font-semibold hover:border-light-primary"
                             >
@@ -859,6 +838,142 @@ export default function ProcurementPage() {
               </div>
             )}
           </section>
+        )}
+        {usageModalItem && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!selectedPropertyId) return;
+                const qty = Number(usageQty);
+                if (!Number.isFinite(qty) || qty <= 0) {
+                  setError('Please enter a valid positive quantity.');
+                  return;
+                }
+                if (qty > Number(usageModalItem.currentStock)) {
+                  setError(
+                    `Cannot deduct ${qty} ${usageModalItem.unit}; only ${usageModalItem.currentStock} ${usageModalItem.unit} available.`,
+                  );
+                  return;
+                }
+                if (usageReason.trim().length < 2) {
+                  setError('Please enter a usage reason (at least 2 characters).');
+                  return;
+                }
+                await runLocked('record-usage', async () => {
+                  setError(null);
+                  try {
+                    await apiFetch(
+                      `/properties/${selectedPropertyId}/procurement/inventory/${usageModalItem.id}/usage`,
+                      {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          quantity: qty,
+                          reason: usageReason.trim(),
+                        }),
+                      },
+                    );
+                    setToast(
+                      `Deducted ${qty} ${usageModalItem.unit} of ${usageModalItem.name}.`,
+                    );
+                    setUsageModalItem(null);
+                    await loadData(true);
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'Failed to record usage');
+                  }
+                });
+              }}
+              className="w-full max-w-md rounded-2xl bg-light-surface border border-light-outline-variant p-6 shadow-xl space-y-4"
+            >
+              <div className="flex items-start justify-between gap-2 border-b border-light-outline-variant pb-3">
+                <div>
+                  <h3 className="font-headline text-lg font-semibold">
+                    Record Stock Usage
+                  </h3>
+                  <p className="text-xs text-light-on-surface-variant">
+                    {usageModalItem.name} ({usageModalItem.sku}) · Available:{' '}
+                    <span className="font-mono font-semibold text-light-primary">
+                      {usageModalItem.currentStock} {usageModalItem.unit}
+                    </span>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setUsageModalItem(null)}
+                  className="text-xs text-light-tertiary hover:text-light-on-surface"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-light-on-surface-variant mb-1">
+                  Quantity Used ({usageModalItem.unit}) *
+                </label>
+                <input
+                  type="number"
+                  min="0.01"
+                  max={Number(usageModalItem.currentStock)}
+                  step="0.01"
+                  required
+                  value={usageQty}
+                  onChange={(e) => setUsageQty(e.target.value)}
+                  className="w-full rounded-xl border border-light-outline-variant px-3 py-2 text-sm font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-light-on-surface-variant mb-1">
+                  Reason *
+                </label>
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {(usageModalItem.category === 'KITCHEN'
+                    ? ['Kitchen Prep', 'Staff Meal', 'Wastage / Spoilage']
+                    : ['Room Cleaning', 'Guest Amenity Refill', 'Damaged / Replacement']
+                  ).map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setUsageReason(preset)}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                        usageReason === preset
+                          ? 'bg-light-primary text-light-on-primary border-light-primary'
+                          : 'bg-light-surface-container-low border-light-outline-variant'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  placeholder="Enter reason..."
+                  value={usageReason}
+                  onChange={(e) => setUsageReason(e.target.value)}
+                  className="w-full rounded-xl border border-light-outline-variant px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setUsageModalItem(null)}
+                  className="px-4 py-2 rounded-full border border-light-outline-variant text-xs font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isBusy('record-usage') || Number(usageQty) <= 0 || usageReason.trim().length < 2}
+                  className="px-5 py-2 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  {isBusy('record-usage') ? 'Saving...' : 'Deduct Stock'}
+                </button>
+              </div>
+            </form>
+          </div>
         )}
       </div>
   );
