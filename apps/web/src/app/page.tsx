@@ -187,8 +187,12 @@ export default function HotelHomePage() {
             isAvailable,
             rate: Number(rt.baseRate),
             gstRate: roomGstPct / 100,
-            image: DEMO_ROOMS[idx % DEMO_ROOMS.length].image,
-            desc: rt.description || DEMO_ROOMS[idx % DEMO_ROOMS.length].desc,
+            image:
+              rt.description?.match(/\[img:([^\]]+)\]/i)?.[1]?.trim() ||
+              DEMO_ROOMS[idx % DEMO_ROOMS.length].image,
+            desc:
+              rt.description?.replace(/\[img:[^\]]+\]/gi, '').trim() ||
+              DEMO_ROOMS[idx % DEMO_ROOMS.length].desc,
           };
         })
       : DEMO_ROOMS.map((r) => ({

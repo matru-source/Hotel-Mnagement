@@ -51,6 +51,7 @@ export default function RoomMasterManagePage() {
   const [typeRate, setTypeRate] = useState('150.00');
   const [typeOccupancy, setTypeOccupancy] = useState('2');
   const [typeDescription, setTypeDescription] = useState('');
+  const [typeImageUrl, setTypeImageUrl] = useState('');
 
   const [editingTypeId, setEditingTypeId] = useState<string | null>(null);
   const [editRate, setEditRate] = useState('');
@@ -125,7 +126,10 @@ export default function RoomMasterManagePage() {
         body: JSON.stringify({
           code: typeCode,
           name: typeName,
-          description: typeDescription || undefined,
+          description:
+            [typeDescription.trim(), typeImageUrl.trim() ? `[img:${typeImageUrl.trim()}]` : '']
+              .filter(Boolean)
+              .join(' ') || undefined,
           baseRate: Number(typeRate),
           maxOccupancy: Number(typeOccupancy),
         }),
@@ -134,6 +138,7 @@ export default function RoomMasterManagePage() {
       setTypeCode('');
       setTypeName('');
       setTypeDescription('');
+      setTypeImageUrl('');
       await loadData();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to create room type');
@@ -329,6 +334,18 @@ export default function RoomMasterManagePage() {
                 className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
+          </div>
+          <div className="mt-4">
+            <label className="block text-xs font-semibold text-slate-700">
+              Room Image URL (optional — shown on public website)
+            </label>
+            <input
+              type="text"
+              placeholder="https://... or /images/room-suite.jpg"
+              value={typeImageUrl}
+              onChange={(e) => setTypeImageUrl(e.target.value)}
+              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+            />
           </div>
           <div className="mt-4 flex justify-end gap-2">
             <button
