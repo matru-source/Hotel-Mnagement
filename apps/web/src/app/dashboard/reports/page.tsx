@@ -1303,18 +1303,21 @@ export default function AdminReportsPage() {
                 .reduce((s: number, p: any) => s + Number(p.totalAmount || 0), 0)
             : Number(kit.summary.procurementSpend || 0);
           const kpiPoTotal = fPosForKpi.length;
-          const totalStockValuation = invItems.reduce(
+          const fInvItems = invItems.filter((i: any) =>
+            matchesDateFilter(i.updatedAt || i.createdAt),
+          );
+          const totalStockValuation = fInvItems.reduce(
             (sum, i) => sum + Number(i.currentStock) * Number(i.unitCost),
             0,
           );
-          const kitchenStockValuation = invItems
+          const kitchenStockValuation = fInvItems
             .filter((i) => i.category === 'KITCHEN')
             .reduce((sum, i) => sum + Number(i.currentStock) * Number(i.unitCost), 0);
-          const roomsStockValuation = invItems
+          const roomsStockValuation = fInvItems
             .filter((i) => i.category === 'ROOMS')
             .reduce((sum, i) => sum + Number(i.currentStock) * Number(i.unitCost), 0);
-          const lowStockItems = invItems.filter((i) => i.isLowStock);
-          const healthyStockCount = invItems.length - lowStockItems.length;
+          const lowStockItems = fInvItems.filter((i) => i.isLowStock);
+          const healthyStockCount = fInvItems.length - lowStockItems.length;
 
           return (
           <div className="space-y-6">
@@ -1340,7 +1343,7 @@ export default function AdminReportsPage() {
                   Total Stock Items
                 </div>
                 <div className="font-mono text-2xl font-semibold mt-1">
-                  {invItems.length}
+                  {fInvItems.length}
                 </div>
               </div>
               <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
@@ -1540,7 +1543,7 @@ export default function AdminReportsPage() {
             {/* Available Stock & Valuation Summary */}
             {(() => {
               const iq = invSearch.trim().toLowerCase();
-              const filteredInv = invItems.filter((item: any) => {
+              const filteredInv = fInvItems.filter((item: any) => {
                 const mCat = invCat === 'ALL' || item.category === invCat;
                 const mStatus =
                   invStatus === 'ALL' ||
