@@ -30,6 +30,12 @@ interface PoDto {
   status: string;
   totalAmount: string | number;
   supplier?: { name: string };
+  items?: Array<{
+    id: string;
+    quantityOrdered: string | number;
+    unitCost: string | number;
+    inventoryItem?: { name: string; unit: string } | null;
+  }>;
 }
 
 export default function ProcurementPage() {
@@ -403,12 +409,24 @@ export default function ProcurementPage() {
                 className="py-3 flex flex-wrap items-center justify-between gap-3 text-sm"
               >
                 <div>
-                  <span className="font-mono font-semibold mr-2">{po.poNumber}</span>
-                  <span className="px-2 py-0.5 rounded-full bg-light-surface-container text-xs mr-2">
-                    {po.category}
-                  </span>
-                  <span>{po.supplier?.name}</span> ·{' '}
-                  <span className="font-mono">₹{Number(po.totalAmount).toFixed(2)}</span>
+                  <div>
+                    <span className="font-mono font-semibold mr-2">{po.poNumber}</span>
+                    <span className="px-2 py-0.5 rounded-full bg-light-surface-container text-xs mr-2">
+                      {po.category}
+                    </span>
+                    <span>{po.supplier?.name}</span> ·{' '}
+                    <span className="font-mono font-semibold">₹{Number(po.totalAmount).toFixed(2)}</span>
+                  </div>
+                  {po.items && po.items.length > 0 && (
+                    <div className="mt-1 text-xs text-light-on-surface-variant">
+                      {po.items
+                        .map(
+                          (item) =>
+                            `${item.inventoryItem?.name || 'Item'} × ${Number(item.quantityOrdered)} ${item.inventoryItem?.unit || ''}`,
+                        )
+                        .join(', ')}
+                    </div>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   <span
@@ -423,10 +441,11 @@ export default function ProcurementPage() {
                   {po.status === 'APPROVED' && (
                     <button
                       type="button"
+                      disabled={isBusy(`receive-${po.id}`)}
                       onClick={() => receiveGoods(po.id)}
-                      className="px-3 py-1 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold"
+                      className="px-3 py-1 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold disabled:opacity-50"
                     >
-                      Record Goods Received
+                      {isBusy(`receive-${po.id}`) ? 'Receiving...' : 'Record Goods Received'}
                     </button>
                   )}
                 </div>
