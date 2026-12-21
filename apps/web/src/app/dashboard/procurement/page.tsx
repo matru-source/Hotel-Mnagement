@@ -29,12 +29,16 @@ interface PoDto {
   category: string;
   status: string;
   totalAmount: string | number;
+  createdAt?: string;
+  approvedAt?: string | null;
+  receivedAt?: string | null;
+  updatedAt?: string;
   supplier?: { name: string };
   items?: Array<{
     id: string;
     quantityOrdered: string | number;
     unitCost: string | number;
-    inventoryItem?: { name: string; unit: string } | null;
+    inventoryItem?: { name: string; sku?: string; unit: string } | null;
   }>;
 }
 
@@ -54,6 +58,10 @@ export default function ProcurementPage() {
   const [stockSearch, setStockSearch] = useState('');
   const [stockStatusFilter, setStockStatusFilter] = useState<'ALL' | 'LOW' | 'IN_STOCK'>('ALL');
   const [stockPage, setStockPage] = useState(1);
+  const [poSearch, setPoSearch] = useState('');
+  const [poCategoryFilter, setPoCategoryFilter] = useState<'ALL' | 'KITCHEN' | 'ROOMS'>('ALL');
+  const [poStatusFilter, setPoStatusFilter] = useState('ALL');
+  const [poPage, setPoPage] = useState(1);
   const [usageModalItem, setUsageModalItem] = useState<InventoryDto | null>(null);
   const [usageQty, setUsageQty] = useState('1');
   const [usageReason, setUsageReason] = useState('');
@@ -400,63 +408,185 @@ export default function ProcurementPage() {
         </form>
 
         {/* Purchase Orders Table */}
-        <section className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-3">
-          <h2 className="font-headline text-lg font-semibold">Purchase Orders</h2>
-          {pos.length === 0 ? (
-            <p className="text-sm text-light-tertiary">No purchase orders yet.</p>
-          ) : (
-          <div className="divide-y divide-light-outline-variant">
-            {pos.map((po) => (
-              <div
-                key={po.id}
-                className="py-3 flex flex-wrap items-center justify-between gap-3 text-sm"
-              >
-                <div>
-                  <div>
-                    <span className="font-mono font-semibold mr-2">{po.poNumber}</span>
-                    <span className="px-2 py-0.5 rounded-full bg-light-surface-container text-xs mr-2">
-                      {po.category}
-                    </span>
-                    <span>{po.supplier?.name}</span> ·{' '}
-                    <span className="font-mono font-semibold">₹{Number(po.totalAmount).toFixed(2)}</span>
-                  </div>
-                  {po.items && po.items.length > 0 && (
-                    <div className="mt-1 text-xs text-light-on-surface-variant">
-                      {po.items
-                        .map(
-                          (item) =>
-                            `${item.inventoryItem?.name || 'Item'} × ${Number(item.quantityOrdered)} ${item.inventoryItem?.unit || ''}`,
-                        )
-                        .join(', ')}
-                    </div>
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                      po.status === 'APPROVED' || po.status === 'RECEIVED'
-                        ? 'bg-success text-white'
-                        : 'bg-amber text-dark-on-secondary'
-                    }`}
+        {(() => {
+          const PO_PAGE_SIZE = 10;
+          const q = poSearch.trim().toLowerCase();
+          const filteredPos = pos.filter((po) => {
+            const matchesCategory = poCategoryFilter === 'ALL' || po.category === poCategoryFilter;
+            const matchesStatus = poStatusFilter === 'ALL' || po.status === poStatusFilter;
+            const matchesSearch =
+              !q ||
+              po.poNumber.toLowerCase().includes(q) ||
+              (po.supplier?.name || '').toLowerCase().includes(q) ||
+              (po.items || []).some(
+                (it) =>
+                  (it.inventoryItem?.name || '').toLowerCase().includes(q) ||
+                  (it.inventoryItem?.sku || '').toLowerCase().includes(q),
+              );
+            return matchesCategory && matchesStatus && matchesSearch;
+          });
+          const poTotalPages = Math.max(1, Math.ceil(filteredPos.length / PO_PAGE_SIZE));
+          const safePoPage = Math.min(poPage, poTotalPages);
+          const paginatedPos = filteredPos.slice(
+            (safePoPage - 1) * PO_PAGE_SIZE,
+            safePoPage * PO_PAGE_SIZE,
+          );
+
+          return (
+            <section className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="font-headline text-lg font-semibold">
+                  Purchase Orders ({filteredPos.length})
+                </h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    placeholder="Search PO #, item, SKU, supplier..."
+                    value={poSearch}
+                    onChange={(e) => {
+                      setPoSearch(e.target.value);
+                      setPoPage(1);
+                    }}
+                    className="rounded-full border border-light-outline-variant bg-light-surface px-4 py-1.5 text-xs w-60"
+                  />
+                  <select
+                    value={poCategoryFilter}
+                    onChange={(e) => {
+                      setPoCategoryFilter(e.target.value as 'ALL' | 'KITCHEN' | 'ROOMS');
+                      setPoPage(1);
+                    }}
+                    className="rounded-full border border-light-outline-variant bg-light-surface px-3 py-1.5 text-xs font-semibold"
                   >
-                    {po.status}
-                  </span>
-                  {po.status === 'APPROVED' && (
-                    <button
-                      type="button"
-                      disabled={isBusy(`receive-${po.id}`)}
-                      onClick={() => receiveGoods(po.id)}
-                      className="px-3 py-1 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold disabled:opacity-50"
-                    >
-                      {isBusy(`receive-${po.id}`) ? 'Receiving...' : 'Record Goods Received'}
-                    </button>
-                  )}
+                    <option value="ALL">All Categories</option>
+                    <option value="KITCHEN">Kitchen</option>
+                    <option value="ROOMS">Rooms</option>
+                  </select>
+                  <select
+                    value={poStatusFilter}
+                    onChange={(e) => {
+                      setPoStatusFilter(e.target.value);
+                      setPoPage(1);
+                    }}
+                    className="rounded-full border border-light-outline-variant bg-light-surface px-3 py-1.5 text-xs font-semibold"
+                  >
+                    <option value="ALL">All Statuses</option>
+                    <option value="PENDING_ADMIN_APPROVAL">Pending Approval</option>
+                    <option value="APPROVED">Approved</option>
+                    <option value="RECEIVED">Received</option>
+                    <option value="REJECTED">Rejected</option>
+                  </select>
                 </div>
               </div>
-            ))}
-          </div>
-          )}
-        </section>
+
+              {paginatedPos.length === 0 ? (
+                <p className="text-sm text-light-tertiary">No matching purchase orders found.</p>
+              ) : (
+                <div className="divide-y divide-light-outline-variant">
+                  {paginatedPos.map((po) => {
+                    const decisionAt =
+                      po.status === 'APPROVED' || po.status === 'RECEIVED'
+                        ? po.approvedAt
+                        : po.status === 'REJECTED'
+                          ? po.approvedAt || po.updatedAt
+                          : null;
+                    return (
+                      <div
+                        key={po.id}
+                        className="py-3 flex flex-wrap items-center justify-between gap-3 text-sm"
+                      >
+                        <div>
+                          <div>
+                            <span className="font-mono font-semibold mr-2">{po.poNumber}</span>
+                            <span className="px-2 py-0.5 rounded-full bg-light-surface-container text-xs mr-2">
+                              {po.category}
+                            </span>
+                            <span>{po.supplier?.name}</span> ·{' '}
+                            <span className="font-mono font-semibold">
+                              ₹{Number(po.totalAmount).toFixed(2)}
+                            </span>
+                          </div>
+                          {po.items && po.items.length > 0 && (
+                            <div className="mt-1 text-xs text-light-on-surface-variant">
+                              {po.items
+                                .map(
+                                  (item) =>
+                                    `${item.inventoryItem?.name || 'Item'}${item.inventoryItem?.sku ? ` (${item.inventoryItem.sku})` : ''} × ${Number(item.quantityOrdered)} ${item.inventoryItem?.unit || ''}`,
+                                )
+                                .join(', ')}
+                            </div>
+                          )}
+                          <div className="mt-1 flex flex-wrap gap-3 text-[11px] font-mono text-light-tertiary">
+                            {po.createdAt && (
+                              <span>Raised: {new Date(po.createdAt).toLocaleString()}</span>
+                            )}
+                            {decisionAt && (
+                              <span>
+                                {po.status === 'REJECTED' ? 'Rejected' : 'Approved'}:{' '}
+                                {new Date(decisionAt).toLocaleString()}
+                              </span>
+                            )}
+                            {po.receivedAt && (
+                              <span>Received: {new Date(po.receivedAt).toLocaleString()}</span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                              po.status === 'APPROVED' || po.status === 'RECEIVED'
+                                ? 'bg-success text-white'
+                                : po.status === 'REJECTED'
+                                  ? 'bg-red-100 text-red-700 border border-red-200'
+                                  : 'bg-amber text-dark-on-secondary'
+                            }`}
+                          >
+                            {po.status}
+                          </span>
+                          {po.status === 'APPROVED' && (
+                            <button
+                              type="button"
+                              disabled={isBusy(`receive-${po.id}`)}
+                              onClick={() => receiveGoods(po.id)}
+                              className="px-3 py-1 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold disabled:opacity-50"
+                            >
+                              {isBusy(`receive-${po.id}`) ? 'Receiving...' : 'Record Goods Received'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {poTotalPages > 1 && (
+                <div className="flex items-center justify-between pt-2 border-t border-light-outline-variant text-xs">
+                  <span className="text-light-tertiary">
+                    Page {safePoPage} of {poTotalPages}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={safePoPage <= 1}
+                      onClick={() => setPoPage((p) => Math.max(1, p - 1))}
+                      className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={safePoPage >= poTotalPages}
+                      onClick={() => setPoPage((p) => Math.min(poTotalPages, p + 1))}
+                      className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+          );
+        })()}
 
         {/* Add Supplier & Add Inventory Item */}
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">

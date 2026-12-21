@@ -96,7 +96,7 @@ export class ProcurementService {
       },
       include: {
         supplier: { select: { id: true, name: true } },
-        items: { include: { inventoryItem: { select: { id: true, name: true, unit: true } } } },
+        items: { include: { inventoryItem: { select: { id: true, name: true, sku: true, unit: true } } } },
         createdBy: { select: { firstName: true, lastName: true } },
         approvedBy: { select: { firstName: true, lastName: true } },
       },
