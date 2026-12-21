@@ -25,10 +25,12 @@ export default function AdminReportsPage() {
   const [staysPage, setStaysPage] = useState(1);
   const [cancelPage, setCancelPage] = useState(1);
   const [poPage, setPoPage] = useState(1);
+  const [invPage, setInvPage] = useState(1);
   const PAGE_SIZE = 10;
   const [rev, setRev] = useState<any>(null);
   const [occ, setOcc] = useState<any>(null);
   const [kit, setKit] = useState<any>(null);
+  const [invItems, setInvItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,14 +41,16 @@ export default function AdminReportsPage() {
       setError(null);
     }
     try {
-      const [r1, r2, r3] = await Promise.all([
+      const [r1, r2, r3, r4] = await Promise.all([
         apiFetch(`/properties/${selectedPropertyId}/admin/reports/revenue`),
         apiFetch(`/properties/${selectedPropertyId}/admin/reports/occupancy`),
         apiFetch(`/properties/${selectedPropertyId}/admin/reports/kitchen-procurement`),
+        apiFetch<any[]>(`/properties/${selectedPropertyId}/procurement/inventory`).catch(() => []),
       ]);
       setRev(r1);
       setOcc(r2);
       setKit(r3);
+      setInvItems(Array.isArray(r4) ? r4 : []);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load reports');
     } finally {
@@ -91,12 +95,15 @@ export default function AdminReportsPage() {
           : 'Pending',
       }));
     } else if (tab === 'procurement' && kit) {
-      rows = (kit.purchaseOrders || []).map((p: any) => ({
-        PONumber: p.poNumber,
-        Category: p.category,
-        Supplier: p.supplier?.name,
-        TotalAmount: p.totalAmount,
-        Status: p.status,
+      rows = invItems.map((i: any) => ({
+        ItemName: i.name,
+        SKU: i.sku,
+        Category: i.category,
+        AvailableStock: `${i.currentStock} ${i.unit}`,
+        MinThreshold: `${i.minStockThreshold} ${i.unit}`,
+        UnitPriceINR: Number(i.unitCost).toFixed(2),
+        StockValueINR: (Number(i.currentStock) * Number(i.unitCost)).toFixed(2),
+        Status: i.isLowStock ? 'LOW STOCK' : 'IN STOCK',
       }));
     }
 
@@ -578,15 +585,53 @@ export default function AdminReportsPage() {
         )}
 
         {/* REPORT 4: PROCUREMENT & STOCK */}
-        {tab === 'procurement' && kit && (
+        {tab === 'procurement' && kit && (() => {
+          const totalStockValuation = invItems.reduce(
+            (sum, i) => sum + Number(i.currentStock) * Number(i.unitCost),
+            0,
+          );
+          const kitchenStockValuation = invItems
+            .filter((i) => i.category === 'KITCHEN')
+            .reduce((sum, i) => sum + Number(i.currentStock) * Number(i.unitCost), 0);
+          const roomsStockValuation = invItems
+            .filter((i) => i.category === 'ROOMS')
+            .reduce((sum, i) => sum + Number(i.currentStock) * Number(i.unitCost), 0);
+          const lowStockItems = invItems.filter((i) => i.isLowStock);
+          const healthyStockCount = invItems.length - lowStockItems.length;
+
+          return (
           <div className="space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
               <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
                 <div className="text-xs uppercase text-light-on-surface-variant font-semibold">
-                  Procurement Spend
+                  Available Stock Value
                 </div>
                 <div className="font-mono text-2xl font-semibold text-light-primary mt-1">
+                  ₹{totalStockValuation.toFixed(2)}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
+                <div className="text-xs uppercase text-light-on-surface-variant font-semibold">
+                  Procurement Spend (POs)
+                </div>
+                <div className="font-mono text-2xl font-semibold mt-1">
                   ₹{kit.summary.procurementSpend}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
+                <div className="text-xs uppercase text-light-on-surface-variant font-semibold">
+                  Total Stock Items
+                </div>
+                <div className="font-mono text-2xl font-semibold mt-1">
+                  {invItems.length}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
+                <div className="text-xs uppercase text-light-on-surface-variant font-semibold">
+                  Low-Stock Alerts
+                </div>
+                <div className="font-mono text-2xl font-semibold text-error mt-1">
+                  {lowStockItems.length}
                 </div>
               </div>
               <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
@@ -597,14 +642,175 @@ export default function AdminReportsPage() {
                   {(kit.purchaseOrders || []).length}
                 </div>
               </div>
-              <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
-                <div className="text-xs uppercase text-light-on-surface-variant font-semibold">
-                  Low-Stock Alerts
+            </div>
+
+            <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-5">
+              <h2 className="font-headline text-lg font-semibold mb-3">
+                Stock Valuation &amp; Health Breakdown
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 font-mono text-sm">
+                <div className="p-3 rounded-xl bg-light-surface-container-low">
+                  Kitchen Stock Value: <strong>₹{kitchenStockValuation.toFixed(2)}</strong>
                 </div>
-                <div className="font-mono text-2xl font-semibold text-error mt-1">
-                  {kit.summary.lowStockCount}
+                <div className="p-3 rounded-xl bg-light-surface-container-low">
+                  Rooms Stock Value: <strong>₹{roomsStockValuation.toFixed(2)}</strong>
+                </div>
+                <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200">
+                  In-Stock Items: <strong>{healthyStockCount}</strong>
+                </div>
+                <div className="p-3 rounded-xl bg-red-50 text-red-800 border border-red-200">
+                  Low-Stock Items: <strong>{lowStockItems.length}</strong>
                 </div>
               </div>
+            </div>
+
+            {/* Low-Stock & Reorder Summary */}
+            <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-3">
+              <h2 className="font-headline text-lg font-semibold text-error">
+                Low-Stock &amp; Reorder Summary ({lowStockItems.length})
+              </h2>
+              {lowStockItems.length === 0 ? (
+                <p className="text-sm text-emerald-700">All inventory items are above minimum threshold.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-light-outline-variant text-xs uppercase text-light-on-surface-variant">
+                      <tr>
+                        <th className="py-2 pr-4">Item &amp; SKU</th>
+                        <th className="py-2 pr-4">Category</th>
+                        <th className="py-2 pr-4">Current Stock</th>
+                        <th className="py-2 pr-4">Min Threshold</th>
+                        <th className="py-2 pr-4">Shortage</th>
+                        <th className="py-2 pr-4">Unit Price</th>
+                        <th className="py-2">Est. Reorder Cost</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-light-outline-variant text-xs">
+                      {lowStockItems.map((item: any) => {
+                        const shortage = Math.max(
+                          0,
+                          Number(item.minStockThreshold) - Number(item.currentStock),
+                        );
+                        const reorderCost = shortage * Number(item.unitCost);
+                        return (
+                          <tr key={item.id}>
+                            <td className="py-2 pr-4">
+                              <div className="font-semibold">{item.name}</div>
+                              <div className="font-mono text-light-on-surface-variant">{item.sku}</div>
+                            </td>
+                            <td className="py-2 pr-4">{item.category}</td>
+                            <td className="py-2 pr-4 font-mono font-semibold text-red-700">
+                              {item.currentStock} {item.unit}
+                            </td>
+                            <td className="py-2 pr-4 font-mono">
+                              {item.minStockThreshold} {item.unit}
+                            </td>
+                            <td className="py-2 pr-4 font-mono font-semibold text-amber-800">
+                              {shortage} {item.unit}
+                            </td>
+                            <td className="py-2 pr-4 font-mono">
+                              ₹{Number(item.unitCost).toFixed(2)}
+                            </td>
+                            <td className="py-2 font-mono font-semibold">
+                              ₹{reorderCost.toFixed(2)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* Available Stock & Valuation Summary */}
+            <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-3">
+              <h2 className="font-headline text-lg font-semibold">
+                Available Stock &amp; Price Valuation ({invItems.length})
+              </h2>
+              {invItems.length === 0 ? (
+                <p className="text-sm text-light-on-surface-variant">No inventory items recorded yet.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-light-outline-variant text-xs uppercase text-light-on-surface-variant">
+                      <tr>
+                        <th className="py-2 pr-4">Item &amp; SKU</th>
+                        <th className="py-2 pr-4">Category</th>
+                        <th className="py-2 pr-4">Available Stock</th>
+                        <th className="py-2 pr-4">Min Threshold</th>
+                        <th className="py-2 pr-4">Unit Price</th>
+                        <th className="py-2 pr-4">Total Value</th>
+                        <th className="py-2">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-light-outline-variant text-xs">
+                      {invItems
+                        .slice((invPage - 1) * PAGE_SIZE, invPage * PAGE_SIZE)
+                        .map((item: any) => {
+                        const stockVal = Number(item.currentStock) * Number(item.unitCost);
+                        return (
+                          <tr key={item.id}>
+                            <td className="py-2 pr-4">
+                              <div className="font-semibold">{item.name}</div>
+                              <div className="font-mono text-light-on-surface-variant">{item.sku}</div>
+                            </td>
+                            <td className="py-2 pr-4">{item.category}</td>
+                            <td className="py-2 pr-4 font-mono font-semibold">
+                              {item.currentStock} {item.unit}
+                            </td>
+                            <td className="py-2 pr-4 font-mono text-light-on-surface-variant">
+                              {item.minStockThreshold} {item.unit}
+                            </td>
+                            <td className="py-2 pr-4 font-mono">
+                              ₹{Number(item.unitCost).toFixed(2)}
+                            </td>
+                            <td className="py-2 pr-4 font-mono font-semibold">
+                              ₹{stockVal.toFixed(2)}
+                            </td>
+                            <td className="py-2">
+                              <span
+                                className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                  item.isLowStock
+                                    ? 'bg-red-50 text-red-700 border border-red-200'
+                                    : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                }`}
+                              >
+                                {item.isLowStock ? 'LOW STOCK' : 'IN STOCK'}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {invItems.length > PAGE_SIZE && (
+                <div className="flex items-center justify-between pt-2 border-t border-light-outline-variant text-xs">
+                  <span className="text-light-on-surface-variant">
+                    Page {invPage} of {Math.ceil(invItems.length / PAGE_SIZE)}
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={invPage <= 1}
+                      onClick={() => setInvPage((p) => Math.max(1, p - 1))}
+                      className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={invPage >= Math.ceil(invItems.length / PAGE_SIZE)}
+                      onClick={() => setInvPage((p) => p + 1)}
+                      className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-3">
@@ -684,7 +890,8 @@ export default function AdminReportsPage() {
               )}
             </div>
           </div>
-        )}
+          );
+        })()}
       </div>
   );
 }
