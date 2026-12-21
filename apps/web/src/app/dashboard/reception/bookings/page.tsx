@@ -51,6 +51,8 @@ interface BookingItem {
   id: string;
   bookingNumber: string;
   specialRequests?: string | null;
+  checkedInAt?: string | null;
+  checkedOutAt?: string | null;
   bookingSource?: 'STAFF' | 'ONLINE_WEB';
   status: BookingStatus;
   paymentExpiresAt?: string | null;
@@ -1096,6 +1098,16 @@ export default function BookingsPage() {
                       {b.checkInDate} &rarr; {b.checkOutDate}
                     </div>
                     <div className="text-slate-500">{b.nights} night(s)</div>
+                    {b.checkedInAt && (
+                      <div className="mt-1 text-[11px] font-medium text-emerald-700">
+                        In: {new Date(b.checkedInAt).toLocaleString()}
+                      </div>
+                    )}
+                    {b.checkedOutAt && (
+                      <div className="text-[11px] font-medium text-slate-600">
+                        Out: {new Date(b.checkedOutAt).toLocaleString()}
+                      </div>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-xs">
                     <div className="flex flex-wrap items-center gap-1.5">
