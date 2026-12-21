@@ -35,6 +35,18 @@ export default function AdminReportsPage() {
   const [poRepSearch, setPoRepSearch] = useState('');
   const [poRepCat, setPoRepCat] = useState<'ALL' | 'KITCHEN' | 'ROOMS'>('ALL');
   const [poRepStatus, setPoRepStatus] = useState('ALL');
+  const [roomRevPage, setRoomRevPage] = useState(1);
+  const [roomRevSearch, setRoomRevSearch] = useState('');
+  const [roomRevStatus, setRoomRevStatus] = useState('ALL');
+  const [billsSearch, setBillsSearch] = useState('');
+  const [billsSource, setBillsSource] = useState('ALL');
+  const [billsPayStatus, setBillsPayStatus] = useState('ALL');
+  const [staysSearch, setStaysSearch] = useState('');
+  const [staysStatus, setStaysStatus] = useState('ALL');
+  const [staysLate, setStaysLate] = useState<'ALL' | 'YES' | 'NO'>('ALL');
+  const [cancelSearch, setCancelSearch] = useState('');
+  const [cancelStatus, setCancelStatus] = useState('ALL');
+  const [cancelReqBy, setCancelReqBy] = useState<'ALL' | 'GUEST' | 'STAFF'>('ALL');
   const PAGE_SIZE = 10;
   const [rev, setRev] = useState<any>(null);
   const [occ, setOcc] = useState<any>(null);
@@ -285,10 +297,251 @@ export default function AdminReportsPage() {
               </div>
             </div>
 
+            {(() => {
+              const rBookings = (occ?.bookings || []).filter((b: any) => {
+                const q = roomRevSearch.trim().toLowerCase();
+                const mStatus = roomRevStatus === 'ALL' || b.status === roomRevStatus;
+                const guestName = `${b.guest?.firstName || ''} ${b.guest?.lastName || ''}`.toLowerCase();
+                const mSearch =
+                  !q ||
+                  (b.bookingNumber || '').toLowerCase().includes(q) ||
+                  (b.room?.roomNumber || '').toLowerCase().includes(q) ||
+                  guestName.includes(q);
+                return mStatus && mSearch;
+              });
+              const roomRevTotalPages = Math.max(1, Math.ceil(rBookings.length / PAGE_SIZE));
+              const safeRoomRevPage = Math.min(roomRevPage, roomRevTotalPages);
+              const pagedRoomRev = rBookings.slice(
+                (safeRoomRevPage - 1) * PAGE_SIZE,
+                safeRoomRevPage * PAGE_SIZE,
+              );
+              const getRoomRevAmount = (b: any) => {
+                const nights = Math.max(1, Number(b.nights || 1));
+                const rate = Number(b.nightlyRate || 0);
+                return rate * nights;
+              };
+              return (
+                <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="font-headline text-lg font-semibold">
+                      Room Bookings Revenue Ledger ({rBookings.length})
+                    </h2>
+                    <div className="flex flex-wrap items-center gap-2 no-print">
+                      <input
+                        type="text"
+                        placeholder="Search booking #, room, guest..."
+                        value={roomRevSearch}
+                        onChange={(e) => {
+                          setRoomRevSearch(e.target.value);
+                          setRoomRevPage(1);
+                        }}
+                        className="rounded-full border border-light-outline-variant bg-light-surface px-3 py-1.5 text-xs w-48"
+                      />
+                      <select
+                        value={roomRevStatus}
+                        onChange={(e) => {
+                          setRoomRevStatus(e.target.value);
+                          setRoomRevPage(1);
+                        }}
+                        className="rounded-full border border-light-outline-variant bg-light-surface px-3 py-1.5 text-xs font-semibold"
+                      >
+                        <option value="ALL">All Statuses</option>
+                        <option value="CHECKED_IN">Checked In</option>
+                        <option value="CHECKED_OUT">Checked Out</option>
+                        <option value="RESERVED">Reserved</option>
+                        <option value="CANCELLED">Cancelled</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          downloadCsvFile(
+                            'room-bookings-revenue-report.csv',
+                            rBookings.map((b: any) => ({
+                              BookingNumber: b.bookingNumber,
+                              Room: b.room?.roomNumber || '',
+                              Guest: `${b.guest?.firstName || ''} ${b.guest?.lastName || ''}`.trim(),
+                              Nights: b.nights || 1,
+                              NightlyRateINR: Number(b.nightlyRate || 0).toFixed(2),
+                              RoomTotalINR: getRoomRevAmount(b).toFixed(2),
+                              Status: b.status,
+                              Day2Late: b.lateCheckoutApplied ? 'Yes' : 'No',
+                            })),
+                          )
+                        }
+                        className="px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold"
+                      >
+                        Export CSV
+                      </button>
+                    </div>
+                  </div>
+                  {pagedRoomRev.length === 0 ? (
+                    <p className="text-sm text-light-on-surface-variant">
+                      No room bookings match your filter.
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-sm">
+                        <thead className="border-b border-light-outline-variant text-xs uppercase text-light-on-surface-variant">
+                          <tr>
+                            <th className="py-2 pr-4">Booking #</th>
+                            <th className="py-2 pr-4">Room</th>
+                            <th className="py-2 pr-4">Guest</th>
+                            <th className="py-2 pr-4">Nights × Rate</th>
+                            <th className="py-2 pr-4">Room Revenue</th>
+                            <th className="py-2">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-light-outline-variant text-xs">
+                          {pagedRoomRev.map((b: any) => (
+                            <tr key={b.id}>
+                              <td className="py-2 pr-4 font-mono font-semibold">
+                                {b.bookingNumber}
+                              </td>
+                              <td className="py-2 pr-4 font-mono">
+                                Room {b.room?.roomNumber || '—'}
+                              </td>
+                              <td className="py-2 pr-4">
+                                {b.guest?.firstName} {b.guest?.lastName}
+                              </td>
+                              <td className="py-2 pr-4 font-mono">
+                                {b.nights || 1} × ₹{Number(b.nightlyRate || 0).toFixed(2)}
+                              </td>
+                              <td className="py-2 pr-4 font-mono font-semibold">
+                                ₹{getRoomRevAmount(b).toFixed(2)}
+                              </td>
+                              <td className="py-2">
+                                <span
+                                  className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                    b.status === 'CHECKED_IN'
+                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                      : b.status === 'RESERVED'
+                                        ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                        : b.status === 'CANCELLED'
+                                          ? 'bg-red-50 text-red-700 border border-red-200'
+                                          : 'bg-slate-100 text-slate-700 border border-slate-200'
+                                  }`}
+                                >
+                                  {b.status}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  {roomRevTotalPages > 1 && (
+                    <div className="flex items-center justify-between pt-2 border-t border-light-outline-variant text-xs">
+                      <span className="text-light-on-surface-variant">
+                        Page {safeRoomRevPage} of {roomRevTotalPages}
+                      </span>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={safeRoomRevPage <= 1}
+                          onClick={() => setRoomRevPage((p) => Math.max(1, p - 1))}
+                          className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
+                        >
+                          Previous
+                        </button>
+                        <button
+                          type="button"
+                          disabled={safeRoomRevPage >= roomRevTotalPages}
+                          onClick={() =>
+                            setRoomRevPage((p) => Math.min(roomRevTotalPages, p + 1))
+                          }
+                          className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
+                        >
+                          Next
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            {(() => {
+              const bq = billsSearch.trim().toLowerCase();
+              const filteredBills = (rev.recentFoodBills || []).filter((b: any) => {
+                const mSource = billsSource === 'ALL' || b.source === billsSource;
+                const mPay = billsPayStatus === 'ALL' || b.paymentStatus === billsPayStatus;
+                const mSearch = !bq || (b.orderNumber || '').toLowerCase().includes(bq);
+                return mSource && mPay && mSearch;
+              });
+              const billsTotalPages = Math.max(1, Math.ceil(filteredBills.length / PAGE_SIZE));
+              const safeBillsPage = Math.min(billsPage, billsTotalPages);
+              const pagedBills = filteredBills.slice(
+                (safeBillsPage - 1) * PAGE_SIZE,
+                safeBillsPage * PAGE_SIZE,
+              );
+              return (
             <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-3">
-              <h2 className="font-headline text-lg font-semibold">Recent Food Bills Ledger</h2>
-              {(rev.recentFoodBills || []).length === 0 ? (
-                <p className="text-sm text-light-on-surface-variant">No food bills recorded yet.</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-headline text-lg font-semibold">
+                  Recent Food Bills Ledger ({filteredBills.length})
+                </h2>
+                <div className="flex flex-wrap items-center gap-2 no-print">
+                  <input
+                    type="text"
+                    placeholder="Search Order #..."
+                    value={billsSearch}
+                    onChange={(e) => {
+                      setBillsSearch(e.target.value);
+                      setBillsPage(1);
+                    }}
+                    className="rounded-full border border-light-outline-variant bg-light-surface px-3 py-1.5 text-xs w-40"
+                  />
+                  <select
+                    value={billsSource}
+                    onChange={(e) => {
+                      setBillsSource(e.target.value);
+                      setBillsPage(1);
+                    }}
+                    className="rounded-full border border-light-outline-variant bg-light-surface px-3 py-1.5 text-xs font-semibold"
+                  >
+                    <option value="ALL">All Sources</option>
+                    <option value="ROOM_QR">Room QR</option>
+                    <option value="TABLE_QR">Table QR</option>
+                    <option value="WAITER_DIRECT">Waiter Direct</option>
+                  </select>
+                  <select
+                    value={billsPayStatus}
+                    onChange={(e) => {
+                      setBillsPayStatus(e.target.value);
+                      setBillsPage(1);
+                    }}
+                    className="rounded-full border border-light-outline-variant bg-light-surface px-3 py-1.5 text-xs font-semibold"
+                  >
+                    <option value="ALL">All Payment Statuses</option>
+                    <option value="PAID">Paid</option>
+                    <option value="ADDED_TO_FOLIO">Added to Folio</option>
+                    <option value="UNPAID">Unpaid</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadCsvFile(
+                        'food-bills-ledger.csv',
+                        filteredBills.map((b: any) => ({
+                          OrderNumber: b.orderNumber,
+                          Source: b.source,
+                          SubtotalINR: Number(b.subtotal).toFixed(2),
+                          GstINR: Number(b.taxAmount).toFixed(2),
+                          TotalINR: Number(b.totalAmount).toFixed(2),
+                          PaymentMode: b.paymentMode,
+                          PaymentStatus: b.paymentStatus,
+                        })),
+                      )
+                    }
+                    className="px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold"
+                  >
+                    Export CSV
+                  </button>
+                </div>
+              </div>
+              {pagedBills.length === 0 ? (
+                <p className="text-sm text-light-on-surface-variant">No food bills match your filter.</p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
@@ -303,9 +556,7 @@ export default function AdminReportsPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-light-outline-variant font-mono text-xs">
-                      {rev.recentFoodBills
-                        .slice((billsPage - 1) * PAGE_SIZE, billsPage * PAGE_SIZE)
-                        .map((b: any) => (
+                      {pagedBills.map((b: any) => (
                         <tr key={b.id}>
                           <td className="py-2 pr-4 font-semibold">{b.orderNumber}</td>
                           <td className="py-2 pr-4">{b.source}</td>
@@ -319,15 +570,15 @@ export default function AdminReportsPage() {
                   </table>
                 </div>
               )}
-              {(rev.recentFoodBills || []).length > PAGE_SIZE && (
+              {billsTotalPages > 1 && (
                 <div className="flex items-center justify-between pt-2 border-t border-light-outline-variant text-xs">
                   <span className="text-light-on-surface-variant">
-                    Page {billsPage} of {Math.ceil(rev.recentFoodBills.length / PAGE_SIZE)}
+                    Page {safeBillsPage} of {billsTotalPages}
                   </span>
                   <div className="flex gap-2">
                     <button
                       type="button"
-                      disabled={billsPage <= 1}
+                      disabled={safeBillsPage <= 1}
                       onClick={() => setBillsPage((p) => Math.max(1, p - 1))}
                       className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
                     >
@@ -335,8 +586,8 @@ export default function AdminReportsPage() {
                     </button>
                     <button
                       type="button"
-                      disabled={billsPage >= Math.ceil(rev.recentFoodBills.length / PAGE_SIZE)}
-                      onClick={() => setBillsPage((p) => p + 1)}
+                      disabled={safeBillsPage >= billsTotalPages}
+                      onClick={() => setBillsPage((p) => Math.min(billsTotalPages, p + 1))}
                       className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
                     >
                       Next
@@ -345,6 +596,8 @@ export default function AdminReportsPage() {
                 </div>
               )}
             </div>
+              );
+            })()}
           </div>
         )}
 
@@ -403,10 +656,93 @@ export default function AdminReportsPage() {
               </div>
             </div>
 
+            {(() => {
+              const sq = staysSearch.trim().toLowerCase();
+              const filteredStays = (occ.bookings || []).filter((b: any) => {
+                const mStatus = staysStatus === 'ALL' || b.status === staysStatus;
+                const mLate =
+                  staysLate === 'ALL' ||
+                  (staysLate === 'YES' && b.lateCheckoutApplied) ||
+                  (staysLate === 'NO' && !b.lateCheckoutApplied);
+                const gName = `${b.guest?.firstName || ''} ${b.guest?.lastName || ''}`.toLowerCase();
+                const mSearch =
+                  !sq ||
+                  (b.bookingNumber || '').toLowerCase().includes(sq) ||
+                  (b.room?.roomNumber || '').toLowerCase().includes(sq) ||
+                  gName.includes(sq);
+                return mStatus && mLate && mSearch;
+              });
+              const staysTotalPages = Math.max(1, Math.ceil(filteredStays.length / PAGE_SIZE));
+              const safeStaysPage = Math.min(staysPage, staysTotalPages);
+              const pagedStays = filteredStays.slice(
+                (safeStaysPage - 1) * PAGE_SIZE,
+                safeStaysPage * PAGE_SIZE,
+              );
+              return (
             <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-3">
-              <h2 className="font-headline text-lg font-semibold">Recent Stays &amp; Late Checkouts</h2>
-              {(occ.bookings || []).length === 0 ? (
-                <p className="text-sm text-light-on-surface-variant">No bookings recorded yet.</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-headline text-lg font-semibold">
+                  Recent Stays &amp; Late Checkouts ({filteredStays.length})
+                </h2>
+                <div className="flex flex-wrap items-center gap-2 no-print">
+                  <input
+                    type="text"
+                    placeholder="Search booking #, room, guest..."
+                    value={staysSearch}
+                    onChange={(e) => {
+                      setStaysSearch(e.target.value);
+                      setStaysPage(1);
+                    }}
+                    className="rounded-full border border-light-outline-variant bg-light-surface px-3 py-1.5 text-xs w-48"
+                  />
+                  <select
+                    value={staysStatus}
+                    onChange={(e) => {
+                      setStaysStatus(e.target.value);
+                      setStaysPage(1);
+                    }}
+                    className="rounded-full border border-light-outline-variant bg-light-surface px-3 py-1.5 text-xs font-semibold"
+                  >
+                    <option value="ALL">All Statuses</option>
+                    <option value="CHECKED_IN">Checked In</option>
+                    <option value="RESERVED">Reserved</option>
+                    <option value="CHECKED_OUT">Checked Out</option>
+                    <option value="CANCELLED">Cancelled</option>
+                  </select>
+                  <select
+                    value={staysLate}
+                    onChange={(e) => {
+                      setStaysLate(e.target.value as 'ALL' | 'YES' | 'NO');
+                      setStaysPage(1);
+                    }}
+                    className="rounded-full border border-light-outline-variant bg-light-surface px-3 py-1.5 text-xs font-semibold"
+                  >
+                    <option value="ALL">All Late Status</option>
+                    <option value="YES">Day-2 Late Only</option>
+                    <option value="NO">On Time Only</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadCsvFile(
+                        'stays-late-checkouts-report.csv',
+                        filteredStays.map((b: any) => ({
+                          BookingNumber: b.bookingNumber,
+                          Room: b.room?.roomNumber || '',
+                          Guest: `${b.guest?.firstName || ''} ${b.guest?.lastName || ''}`.trim(),
+                          Status: b.status,
+                          Day2Late: b.lateCheckoutApplied ? 'Yes' : 'No',
+                        })),
+                      )
+                    }
+                    className="px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold"
+                  >
+                    Export CSV
+                  </button>
+                </div>
+              </div>
+              {pagedStays.length === 0 ? (
+                <p className="text-sm text-light-on-surface-variant">No bookings match your filter.</p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
@@ -420,9 +756,7 @@ export default function AdminReportsPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-light-outline-variant text-xs">
-                      {occ.bookings
-                        .slice((staysPage - 1) * PAGE_SIZE, staysPage * PAGE_SIZE)
-                        .map((b: any) => (
+                      {pagedStays.map((b: any) => (
                         <tr key={b.id}>
                           <td className="py-2 pr-4 font-mono font-semibold">{b.bookingNumber}</td>
                           <td className="py-2 pr-4 font-mono">{b.room?.roomNumber}</td>
@@ -451,15 +785,15 @@ export default function AdminReportsPage() {
                   </table>
                 </div>
               )}
-              {(occ.bookings || []).length > PAGE_SIZE && (
+              {staysTotalPages > 1 && (
                 <div className="flex items-center justify-between pt-2 border-t border-light-outline-variant text-xs">
                   <span className="text-light-on-surface-variant">
-                    Page {staysPage} of {Math.ceil(occ.bookings.length / PAGE_SIZE)}
+                    Page {safeStaysPage} of {staysTotalPages}
                   </span>
                   <div className="flex gap-2">
                     <button
                       type="button"
-                      disabled={staysPage <= 1}
+                      disabled={safeStaysPage <= 1}
                       onClick={() => setStaysPage((p) => Math.max(1, p - 1))}
                       className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
                     >
@@ -467,8 +801,8 @@ export default function AdminReportsPage() {
                     </button>
                     <button
                       type="button"
-                      disabled={staysPage >= Math.ceil(occ.bookings.length / PAGE_SIZE)}
-                      onClick={() => setStaysPage((p) => p + 1)}
+                      disabled={safeStaysPage >= staysTotalPages}
+                      onClick={() => setStaysPage((p) => Math.min(staysTotalPages, p + 1))}
                       className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
                     >
                       Next
@@ -477,6 +811,8 @@ export default function AdminReportsPage() {
                 </div>
               )}
             </div>
+              );
+            })()}
           </div>
         )}
 
@@ -519,10 +855,97 @@ export default function AdminReportsPage() {
               </div>
             </div>
 
+            {(() => {
+              const cq = cancelSearch.trim().toLowerCase();
+              const filteredCancels = (kit.cancellations || []).filter((c: any) => {
+                const isGuestReq = Boolean(c.reason?.startsWith('[Guest Request]'));
+                const mStatus = cancelStatus === 'ALL' || c.status === cancelStatus;
+                const mReq =
+                  cancelReqBy === 'ALL' ||
+                  (cancelReqBy === 'GUEST' && isGuestReq) ||
+                  (cancelReqBy === 'STAFF' && !isGuestReq);
+                const mSearch =
+                  !cq ||
+                  (c.foodOrder?.orderNumber || '').toLowerCase().includes(cq) ||
+                  (c.reason || '').toLowerCase().includes(cq);
+                return mStatus && mReq && mSearch;
+              });
+              const cancelTotalPages = Math.max(1, Math.ceil(filteredCancels.length / PAGE_SIZE));
+              const safeCancelPage = Math.min(cancelPage, cancelTotalPages);
+              const pagedCancels = filteredCancels.slice(
+                (safeCancelPage - 1) * PAGE_SIZE,
+                safeCancelPage * PAGE_SIZE,
+              );
+              return (
             <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-3">
-              <h2 className="font-headline text-lg font-semibold">Food Cancellation Audit Log</h2>
-              {(kit.cancellations || []).length === 0 ? (
-                <p className="text-sm text-light-on-surface-variant">No cancellation requests yet.</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-headline text-lg font-semibold">
+                  Food Cancellation Audit Log ({filteredCancels.length})
+                </h2>
+                <div className="flex flex-wrap items-center gap-2 no-print">
+                  <input
+                    type="text"
+                    placeholder="Search Order # or reason..."
+                    value={cancelSearch}
+                    onChange={(e) => {
+                      setCancelSearch(e.target.value);
+                      setCancelPage(1);
+                    }}
+                    className="rounded-full border border-light-outline-variant bg-light-surface px-3 py-1.5 text-xs w-44"
+                  />
+                  <select
+                    value={cancelReqBy}
+                    onChange={(e) => {
+                      setCancelReqBy(e.target.value as 'ALL' | 'GUEST' | 'STAFF');
+                      setCancelPage(1);
+                    }}
+                    className="rounded-full border border-light-outline-variant bg-light-surface px-3 py-1.5 text-xs font-semibold"
+                  >
+                    <option value="ALL">All Requesters</option>
+                    <option value="GUEST">Guest (Mobile QR)</option>
+                    <option value="STAFF">Kitchen / Staff</option>
+                  </select>
+                  <select
+                    value={cancelStatus}
+                    onChange={(e) => {
+                      setCancelStatus(e.target.value);
+                      setCancelPage(1);
+                    }}
+                    className="rounded-full border border-light-outline-variant bg-light-surface px-3 py-1.5 text-xs font-semibold"
+                  >
+                    <option value="ALL">All Statuses</option>
+                    <option value="APPROVED">Approved</option>
+                    <option value="REJECTED">Rejected</option>
+                    <option value="PENDING">Pending</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadCsvFile(
+                        'food-cancellations-audit.csv',
+                        filteredCancels.map((c: any) => ({
+                          OrderNumber: c.foodOrder?.orderNumber || '',
+                          RequestedBy: c.reason?.startsWith('[Guest Request]')
+                            ? 'Guest (Mobile QR)'
+                            : c.requestedBy
+                              ? `${c.requestedBy.firstName} ${c.requestedBy.lastName}`
+                              : 'Kitchen / Staff',
+                          Reason: c.reason,
+                          Status: c.status,
+                          ReviewedBy: c.reviewedBy
+                            ? `${c.reviewedBy.firstName} ${c.reviewedBy.lastName}`
+                            : 'Pending',
+                        })),
+                      )
+                    }
+                    className="px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold"
+                  >
+                    Export CSV
+                  </button>
+                </div>
+              </div>
+              {pagedCancels.length === 0 ? (
+                <p className="text-sm text-light-on-surface-variant">No cancellation requests match your filter.</p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
@@ -536,9 +959,7 @@ export default function AdminReportsPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-light-outline-variant text-xs">
-                      {kit.cancellations
-                        .slice((cancelPage - 1) * PAGE_SIZE, cancelPage * PAGE_SIZE)
-                        .map((c: any) => (
+                      {pagedCancels.map((c: any) => (
                         <tr key={c.id}>
                           <td className="py-2 pr-4 font-mono font-semibold">
                             {c.foodOrder?.orderNumber}
@@ -575,15 +996,15 @@ export default function AdminReportsPage() {
                   </table>
                 </div>
               )}
-              {(kit.cancellations || []).length > PAGE_SIZE && (
+              {cancelTotalPages > 1 && (
                 <div className="flex items-center justify-between pt-2 border-t border-light-outline-variant text-xs">
                   <span className="text-light-on-surface-variant">
-                    Page {cancelPage} of {Math.ceil(kit.cancellations.length / PAGE_SIZE)}
+                    Page {safeCancelPage} of {cancelTotalPages}
                   </span>
                   <div className="flex gap-2">
                     <button
                       type="button"
-                      disabled={cancelPage <= 1}
+                      disabled={safeCancelPage <= 1}
                       onClick={() => setCancelPage((p) => Math.max(1, p - 1))}
                       className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
                     >
@@ -591,8 +1012,8 @@ export default function AdminReportsPage() {
                     </button>
                     <button
                       type="button"
-                      disabled={cancelPage >= Math.ceil(kit.cancellations.length / PAGE_SIZE)}
-                      onClick={() => setCancelPage((p) => p + 1)}
+                      disabled={safeCancelPage >= cancelTotalPages}
+                      onClick={() => setCancelPage((p) => Math.min(cancelTotalPages, p + 1))}
                       className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
                     >
                       Next
@@ -601,6 +1022,8 @@ export default function AdminReportsPage() {
                 </div>
               )}
             </div>
+              );
+            })()}
           </div>
         )}
 
