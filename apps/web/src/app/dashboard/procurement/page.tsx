@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 import { apiFetch } from '@/lib/api-client';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
+import { useActionLock } from '@/hooks/use-action-lock';
 
 interface InventoryDto {
   id: string;
@@ -33,6 +34,7 @@ interface PoDto {
 
 export default function ProcurementPage() {
   const { selectedPropertyId, hasPermission } = useAuth();
+  const { isBusy, runLocked } = useActionLock();
   const canManageProcurement =
     hasPermission('PROCUREMENT_PO_MANAGE') || hasPermission('PROCUREMENT_OVERSIGHT');
   const isKitchenOnly = !canManageProcurement && hasPermission('KITCHEN_ORDER_PREPARE');
@@ -113,93 +115,101 @@ export default function ProcurementPage() {
     const item = inventory.find((i) => i.id === selectedItemId);
     if (!item) return;
     setError(null);
-    try {
-      await apiFetch(`/properties/${selectedPropertyId}/procurement/purchase-orders`, {
-        method: 'POST',
-        body: JSON.stringify({
-          supplierId: selectedSupplierId,
-          category: item.category,
-          items: [
-            {
-              inventoryItemId: item.id,
-              quantityOrdered: Math.max(1, poQty),
-              unitCost: Number(item.unitCost),
-            },
-          ],
-        }),
-      });
-      setToast('Purchase Order created and sent for Super Admin approval!');
-      loadData();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to create purchase order');
-    }
+    await runLocked('create-po', async () => {
+      try {
+        await apiFetch(`/properties/${selectedPropertyId}/procurement/purchase-orders`, {
+          method: 'POST',
+          body: JSON.stringify({
+            supplierId: selectedSupplierId,
+            category: item.category,
+            items: [
+              {
+                inventoryItemId: item.id,
+                quantityOrdered: Math.max(1, poQty),
+                unitCost: Number(item.unitCost),
+              },
+            ],
+          }),
+        });
+        setToast('Purchase Order created and sent for Super Admin approval!');
+        await loadData(true);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Failed to create purchase order');
+      }
+    });
   }
 
   async function receiveGoods(poId: string) {
     if (!selectedPropertyId) return;
-    try {
-      await apiFetch(
-        `/properties/${selectedPropertyId}/procurement/purchase-orders/${poId}/receive`,
-        { method: 'POST' },
-      );
-      setToast('Goods received & stock levels updated!');
-      loadData();
-    } catch (e) {
-      setToast(e instanceof Error ? e.message : 'Unable to receive goods');
-    }
+    await runLocked(`receive-${poId}`, async () => {
+      try {
+        await apiFetch(
+          `/properties/${selectedPropertyId}/procurement/purchase-orders/${poId}/receive`,
+          { method: 'POST' },
+        );
+        setToast('Goods received & stock levels updated!');
+        await loadData(true);
+      } catch (e) {
+        setToast(e instanceof Error ? e.message : 'Unable to receive goods');
+      }
+    });
   }
 
   async function addSupplier(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedPropertyId || !newSupplierName.trim()) return;
     setError(null);
-    try {
-      await apiFetch(`/properties/${selectedPropertyId}/procurement/suppliers`, {
-        method: 'POST',
-        body: JSON.stringify({
-          name: newSupplierName.trim(),
-          phone: newSupplierPhone.trim() || undefined,
-        }),
-      });
-      setNewSupplierName('');
-      setNewSupplierPhone('');
-      setToast('Supplier added!');
-      loadData();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to add supplier');
-    }
+    await runLocked('add-supplier', async () => {
+      try {
+        await apiFetch(`/properties/${selectedPropertyId}/procurement/suppliers`, {
+          method: 'POST',
+          body: JSON.stringify({
+            name: newSupplierName.trim(),
+            phone: newSupplierPhone.trim() || undefined,
+          }),
+        });
+        setNewSupplierName('');
+        setNewSupplierPhone('');
+        setToast('Supplier added!');
+        await loadData(true);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Failed to add supplier');
+      }
+    });
   }
 
   async function addInventoryItem(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedPropertyId || !newItem.name.trim() || !newItem.sku.trim()) return;
     setError(null);
-    try {
-      await apiFetch(`/properties/${selectedPropertyId}/procurement/inventory`, {
-        method: 'POST',
-        body: JSON.stringify({
-          name: newItem.name.trim(),
-          sku: newItem.sku.trim(),
-          category: newItem.category,
-          unit: newItem.unit.trim() || 'unit',
-          currentStock: 0,
-          minStockThreshold: Number(newItem.minStockThreshold) || 5,
-          unitCost: Number(newItem.unitCost) || 0,
-        }),
-      });
-      setNewItem({
-        name: '',
-        sku: '',
-        category: 'KITCHEN',
-        unit: 'kg',
-        minStockThreshold: '10',
-        unitCost: '100',
-      });
-      setToast('Inventory item added!');
-      loadData();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to add inventory item');
-    }
+    await runLocked('add-item', async () => {
+      try {
+        await apiFetch(`/properties/${selectedPropertyId}/procurement/inventory`, {
+          method: 'POST',
+          body: JSON.stringify({
+            name: newItem.name.trim(),
+            sku: newItem.sku.trim(),
+            category: newItem.category,
+            unit: newItem.unit.trim() || 'unit',
+            currentStock: 0,
+            minStockThreshold: Number(newItem.minStockThreshold) || 5,
+            unitCost: Number(newItem.unitCost) || 0,
+          }),
+        });
+        setNewItem({
+          name: '',
+          sku: '',
+          category: 'KITCHEN',
+          unit: 'kg',
+          minStockThreshold: '10',
+          unitCost: '100',
+        });
+        setToast('Inventory item added!');
+        await loadData(true);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Failed to add inventory item');
+      }
+    });
   }
 
   const lowStockItems = inventory.filter((i) => i.isLowStock);
@@ -373,10 +383,10 @@ export default function ProcurementPage() {
           </label>
           <button
             type="submit"
-            disabled={!selectedSupplierId || !selectedItemId || poQty < 1}
+            disabled={!selectedSupplierId || !selectedItemId || poQty < 1 || isBusy('create-po')}
             className="py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            + Create PO (Needs Admin Approval)
+            {isBusy('create-po') ? 'Creating PO...' : '+ Create PO (Needs Admin Approval)'}
           </button>
         </form>
 
