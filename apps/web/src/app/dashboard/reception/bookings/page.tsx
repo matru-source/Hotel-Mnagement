@@ -482,6 +482,67 @@ export default function BookingsPage() {
     }
   };
 
+  const reservedGuestOptions = React.useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        id: string;
+        firstName: string;
+        lastName: string;
+        phone: string | null;
+        roomTypeCode: string;
+        roomTypeName: string;
+      }
+    >();
+    for (const b of bookings) {
+      if (b.status === 'RESERVED' && !map.has(b.guest.id)) {
+        const guestDetails = guests.find((x) => x.id === b.guest.id);
+        map.set(b.guest.id, {
+          id: b.guest.id,
+          firstName: b.guest.firstName,
+          lastName: b.guest.lastName,
+          phone: guestDetails?.phone ?? null,
+          roomTypeCode: b.roomType.code,
+          roomTypeName: b.roomType.name,
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [bookings, guests]);
+
+  const selectedReservedGuest =
+    guestMode === 'existing'
+      ? reservedGuestOptions.find((g) => g.id === selectedGuestId) ?? reservedGuestOptions[0] ?? null
+      : null;
+
+  const displayedAvailableRooms = React.useMemo(() => {
+    if (!availability) return [];
+    if (guestMode === 'existing' && selectedReservedGuest) {
+      return availability.availableRooms.filter(
+        (r) => r.roomType.code === selectedReservedGuest.roomTypeCode,
+      );
+    }
+    return availability.availableRooms;
+  }, [availability, guestMode, selectedReservedGuest]);
+
+  useEffect(() => {
+    if (guestMode === 'existing' && reservedGuestOptions.length > 0) {
+      if (!reservedGuestOptions.some((g) => g.id === selectedGuestId)) {
+        setSelectedGuestId(reservedGuestOptions[0].id);
+      }
+    }
+  }, [guestMode, reservedGuestOptions, selectedGuestId]);
+
+  useEffect(() => {
+    if (displayedAvailableRooms.length > 0) {
+      if (!displayedAvailableRooms.some((r) => r.id === selectedRoomId)) {
+        setSelectedRoomId(displayedAvailableRooms[0].id);
+      }
+    } else if (selectedRoomId) {
+      setSelectedRoomId('');
+    }
+  }, [displayedAvailableRooms, selectedRoomId]);
+
   if (!canManageBookings) {
     return (
       <div className="rounded-lg border border-red-200 bg-red-50 p-6 text-sm text-red-700">
@@ -779,34 +840,46 @@ export default function BookingsPage() {
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 {guestMode === 'existing' && (
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700">Guest</label>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Reserved Guest (Not Checked In)
+                    </label>
                     <select
                       required
                       value={selectedGuestId}
                       onChange={(e) => setSelectedGuestId(e.target.value)}
                       className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
                     >
-                      {guests.map((g) => (
-                        <option key={g.id} value={g.id}>
-                          {g.firstName} {g.lastName} {g.phone ? `(${g.phone})` : ''}
-                        </option>
-                      ))}
+                      {reservedGuestOptions.length === 0 ? (
+                        <option value="">No pending reserved guests</option>
+                      ) : (
+                        reservedGuestOptions.map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.firstName} {g.lastName} {g.phone ? `(${g.phone})` : ''} · {g.roomTypeName}
+                          </option>
+                        ))
+                      )}
                     </select>
                   </div>
                 )}
                 <div className={guestMode === 'new' ? 'sm:col-span-2' : ''}>
-                  <label className="block text-xs font-semibold text-slate-700">Room</label>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Room {selectedReservedGuest ? `(${selectedReservedGuest.roomTypeName} Only)` : ''}
+                  </label>
                   <select
                     required
                     value={selectedRoomId}
                     onChange={(e) => setSelectedRoomId(e.target.value)}
                     className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
                   >
-                    {availability.availableRooms.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        Room {r.roomNumber} · {r.roomType.name} (₹{r.roomType.baseRate}/night)
-                      </option>
-                    ))}
+                    {displayedAvailableRooms.length === 0 ? (
+                      <option value="">No available rooms</option>
+                    ) : (
+                      displayedAvailableRooms.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          Room {r.roomNumber} · {r.roomType.name} (₹{r.roomType.baseRate}/night) — {r.cleaningStatus}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
                 <div>
