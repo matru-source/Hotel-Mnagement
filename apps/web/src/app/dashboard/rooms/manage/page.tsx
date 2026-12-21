@@ -381,8 +381,23 @@ export default function RoomMasterManagePage() {
                 placeholder="101"
                 value={roomNumber}
                 onChange={(e) => setRoomNumber(e.target.value)}
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                className={`mt-1 w-full rounded-md border px-3 py-2 text-sm ${
+                  roomNumber.trim().length > 0 &&
+                  rooms.some(
+                    (r) => r.roomNumber.trim().toLowerCase() === roomNumber.trim().toLowerCase(),
+                  )
+                    ? 'border-red-500 bg-red-50/40 focus:outline-none'
+                    : 'border-slate-300'
+                }`}
               />
+              {roomNumber.trim().length > 0 &&
+                rooms.some(
+                  (r) => r.roomNumber.trim().toLowerCase() === roomNumber.trim().toLowerCase(),
+                ) && (
+                  <p className="mt-1 text-xs font-medium text-red-600">
+                    Room number {roomNumber.trim()} already exists.
+                  </p>
+                )}
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700">Floor</label>
@@ -414,8 +429,14 @@ export default function RoomMasterManagePage() {
             </button>
             <button
               type="submit"
-              disabled={submitting}
-              className="rounded-md bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800"
+              disabled={
+                submitting ||
+                (roomNumber.trim().length > 0 &&
+                  rooms.some(
+                    (r) => r.roomNumber.trim().toLowerCase() === roomNumber.trim().toLowerCase(),
+                  ))
+              }
+              className="rounded-md bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               Save Room
             </button>
