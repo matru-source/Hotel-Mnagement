@@ -50,6 +50,7 @@ interface GuestOption {
 interface BookingItem {
   id: string;
   bookingNumber: string;
+  specialRequests?: string | null;
   bookingSource?: 'STAFF' | 'ONLINE_WEB';
   status: BookingStatus;
   paymentExpiresAt?: string | null;
@@ -208,6 +209,7 @@ export default function BookingsPage() {
   const [newGuestLastName, setNewGuestLastName] = useState('');
   const [newGuestEmail, setNewGuestEmail] = useState('');
   const [newGuestPhone, setNewGuestPhone] = useState('');
+  const [walkInPaymentMethod, setWalkInPaymentMethod] = useState<'PAY_AT_CHECKOUT' | 'CASH' | 'UPI' | 'CARD'>('PAY_AT_CHECKOUT');
   const [mealOptions, setMealOptions] = useState<
     Array<{ id: string; period: string; name: string; pricePerPersonDay: string | number; servingWindow?: string | null; isActive: boolean }>
   >([]);
@@ -357,7 +359,13 @@ export default function BookingsPage() {
         pickedMeals.length > 0
           ? `Advance Meals: ${pickedMeals.map((m) => m.name).join(', ')} (${totalGuestsCount} guests × ${nightsCount} nights = ${mealSubtotal.toFixed(2)})`
           : '';
-      const combinedRequests = [specialRequests.trim(), mealNote].filter(Boolean).join(' | ');
+      const walkInTag =
+        guestMode === 'new'
+          ? walkInPaymentMethod === 'PAY_AT_CHECKOUT'
+            ? '[Walk-In]'
+            : `[Walk-In · Payment: ${walkInPaymentMethod}]`
+          : '';
+      const combinedRequests = [walkInTag, specialRequests.trim(), mealNote].filter(Boolean).join(' | ');
 
       await apiFetch(`/properties/${selectedPropertyId}/bookings`, {
         method: 'POST',
@@ -908,6 +916,27 @@ export default function BookingsPage() {
                     className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
                   />
                 </div>
+                {guestMode === 'new' && (
+                  <div className="sm:col-span-2 lg:col-span-4">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Walk-In Payment Option
+                    </label>
+                    <select
+                      value={walkInPaymentMethod}
+                      onChange={(e) =>
+                        setWalkInPaymentMethod(
+                          e.target.value as 'PAY_AT_CHECKOUT' | 'CASH' | 'UPI' | 'CARD',
+                        )
+                      }
+                      className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                    >
+                      <option value="PAY_AT_CHECKOUT">Pay at Checkout (Room Folio)</option>
+                      <option value="CASH">Cash (Collect at Desk / Folio)</option>
+                      <option value="UPI">UPI (Collect at Desk / Folio)</option>
+                      <option value="CARD">Card (Collect at Desk / Folio)</option>
+                    </select>
+                  </div>
+                )}
                 <div className="sm:col-span-2 lg:col-span-4">
                   <label className="block text-xs font-semibold text-slate-700">
                     Special Requests
@@ -1069,11 +1098,28 @@ export default function BookingsPage() {
                     <div className="text-slate-500">{b.nights} night(s)</div>
                   </td>
                   <td className="px-4 py-3 text-xs">
-                    <span
-                      className={`inline-flex rounded-full px-2 py-0.5 font-semibold ${receptionStatusBadge(b.status)}`}
-                    >
-                      {b.status}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`inline-flex rounded-full px-2 py-0.5 font-semibold ${receptionStatusBadge(b.status)}`}
+                      >
+                        {b.status}
+                      </span>
+                      <span
+                        className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                          b.bookingSource === 'ONLINE_WEB'
+                            ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                            : b.specialRequests?.includes('[Walk-In]')
+                              ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                              : 'bg-slate-100 text-slate-700 border border-slate-200'
+                        }`}
+                      >
+                        {b.bookingSource === 'ONLINE_WEB'
+                          ? 'Online Booking'
+                          : b.specialRequests?.includes('[Walk-In]')
+                            ? 'Walk-In Guest'
+                            : 'Reception Reservation'}
+                      </span>
+                    </div>
                     {b.status === 'PENDING_PAYMENT' && b.paymentExpiresAt && (
                       <div className="mt-1 text-[11px] font-medium text-amber-800">
                         Hold until {new Date(b.paymentExpiresAt).toLocaleTimeString()}
