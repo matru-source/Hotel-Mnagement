@@ -47,6 +47,9 @@ export default function AdminReportsPage() {
   const [cancelSearch, setCancelSearch] = useState('');
   const [cancelStatus, setCancelStatus] = useState('ALL');
   const [cancelReqBy, setCancelReqBy] = useState<'ALL' | 'GUEST' | 'STAFF'>('ALL');
+  const [selectedMonths, setSelectedMonths] = useState<string[]>([]);
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const PAGE_SIZE = 10;
   const [rev, setRev] = useState<any>(null);
   const [occ, setOcc] = useState<any>(null);
@@ -84,6 +87,44 @@ export default function AdminReportsPage() {
   }, [loadReports]);
 
   useAutoRefresh(() => loadReports(true), 15000, Boolean(selectedPropertyId));
+
+  const availableMonths = React.useMemo(() => {
+    const monthSet = new Set<string>();
+    const addDate = (val?: string | null) => {
+      if (!val) return;
+      const d = new Date(val);
+      if (!Number.isNaN(d.getTime())) {
+        monthSet.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+      }
+    };
+    (rev?.recentFoodBills || []).forEach((b: any) => addDate(b.createdAt));
+    (occ?.bookings || []).forEach((b: any) => addDate(b.checkInDate || b.createdAt));
+    (kit?.cancellations || []).forEach((c: any) => addDate(c.createdAt));
+    (kit?.purchaseOrders || []).forEach((p: any) => addDate(p.createdAt));
+    if (monthSet.size === 0) {
+      const now = new Date();
+      monthSet.add(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`);
+    }
+    return Array.from(monthSet).sort().reverse();
+  }, [rev, occ, kit]);
+
+  const hasDateFilter = selectedMonths.length > 0 || Boolean(fromDate) || Boolean(toDate);
+
+  const matchesDateFilter = useCallback(
+    (val?: string | null) => {
+      if (!hasDateFilter) return true;
+      if (!val) return false;
+      const d = new Date(val);
+      if (Number.isNaN(d.getTime())) return false;
+      const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const ymd = `${ym}-${String(d.getDate()).padStart(2, '0')}`;
+      if (selectedMonths.length > 0 && !selectedMonths.includes(ym)) return false;
+      if (fromDate && ymd < fromDate) return false;
+      if (toDate && ymd > toDate) return false;
+      return true;
+    },
+    [hasDateFilter, selectedMonths, fromDate, toDate],
+  );
 
   function downloadCsvFile(filename: string, rows: Array<Record<string, unknown>>) {
     const csvText = rows.length ? toCsv(rows) : 'No rows available';
@@ -238,6 +279,100 @@ export default function AdminReportsPage() {
           </button>
         </div>
 
+        {/* Global Date & Multi-Month Filter Bar (Applies to All 4 Report Tabs) */}
+        <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4 space-y-3 no-print">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wide text-light-on-surface-variant">
+                Months (Multi-Select):
+              </span>
+              {availableMonths.map((ym) => {
+                const [yr, mo] = ym.split('-');
+                const label = new Date(Number(yr), Number(mo) - 1, 1).toLocaleString('en-US', {
+                  month: 'short',
+                  year: 'numeric',
+                });
+                const active = selectedMonths.includes(ym);
+                return (
+                  <button
+                    key={ym}
+                    type="button"
+                    onClick={() => {
+                      setSelectedMonths((prev) =>
+                        prev.includes(ym) ? prev.filter((m) => m !== ym) : [...prev, ym],
+                      );
+                      setBillsPage(1);
+                      setRoomRevPage(1);
+                      setStaysPage(1);
+                      setCancelPage(1);
+                      setPoPage(1);
+                    }}
+                    className={`px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${
+                      active
+                        ? 'bg-light-primary text-light-on-primary border-light-primary'
+                        : 'bg-light-surface-container-low border-light-outline-variant hover:border-light-primary'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <label className="flex items-center gap-1.5 font-semibold text-light-on-surface-variant">
+                From:
+                <input
+                  type="date"
+                  value={fromDate}
+                  onChange={(e) => {
+                    setFromDate(e.target.value);
+                    setBillsPage(1);
+                    setRoomRevPage(1);
+                    setStaysPage(1);
+                    setCancelPage(1);
+                    setPoPage(1);
+                  }}
+                  className="rounded-full border border-light-outline-variant bg-light-surface px-3 py-1 text-xs"
+                />
+              </label>
+              <label className="flex items-center gap-1.5 font-semibold text-light-on-surface-variant">
+                To:
+                <input
+                  type="date"
+                  value={toDate}
+                  onChange={(e) => {
+                    setToDate(e.target.value);
+                    setBillsPage(1);
+                    setRoomRevPage(1);
+                    setStaysPage(1);
+                    setCancelPage(1);
+                    setPoPage(1);
+                  }}
+                  className="rounded-full border border-light-outline-variant bg-light-surface px-3 py-1 text-xs"
+                />
+              </label>
+              {hasDateFilter && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedMonths([]);
+                    setFromDate('');
+                    setToDate('');
+                    setBillsPage(1);
+                    setRoomRevPage(1);
+                    setStaysPage(1);
+                    setCancelPage(1);
+                    setPoPage(1);
+                  }}
+                  className="px-3 py-1 rounded-full border border-red-200 bg-red-50 text-red-700 font-semibold hover:bg-red-100"
+                >
+                  Clear Filters
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
         {loading && !rev && (
           <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-6 text-sm text-light-on-surface-variant">
             Loading reports…
@@ -299,6 +434,7 @@ export default function AdminReportsPage() {
 
             {(() => {
               const rBookings = (occ?.bookings || []).filter((b: any) => {
+                if (!matchesDateFilter(b.checkInDate || b.createdAt)) return false;
                 const q = roomRevSearch.trim().toLowerCase();
                 const mStatus = roomRevStatus === 'ALL' || b.status === roomRevStatus;
                 const guestName = `${b.guest?.firstName || ''} ${b.guest?.lastName || ''}`.toLowerCase();
@@ -464,6 +600,7 @@ export default function AdminReportsPage() {
             {(() => {
               const bq = billsSearch.trim().toLowerCase();
               const filteredBills = (rev.recentFoodBills || []).filter((b: any) => {
+                if (!matchesDateFilter(b.createdAt)) return false;
                 const mSource = billsSource === 'ALL' || b.source === billsSource;
                 const mPay = billsPayStatus === 'ALL' || b.paymentStatus === billsPayStatus;
                 const mSearch = !bq || (b.orderNumber || '').toLowerCase().includes(bq);
@@ -659,6 +796,7 @@ export default function AdminReportsPage() {
             {(() => {
               const sq = staysSearch.trim().toLowerCase();
               const filteredStays = (occ.bookings || []).filter((b: any) => {
+                if (!matchesDateFilter(b.checkInDate || b.createdAt)) return false;
                 const mStatus = staysStatus === 'ALL' || b.status === staysStatus;
                 const mLate =
                   staysLate === 'ALL' ||
@@ -858,6 +996,7 @@ export default function AdminReportsPage() {
             {(() => {
               const cq = cancelSearch.trim().toLowerCase();
               const filteredCancels = (kit.cancellations || []).filter((c: any) => {
+                if (!matchesDateFilter(c.createdAt)) return false;
                 const isGuestReq = Boolean(c.reason?.startsWith('[Guest Request]'));
                 const mStatus = cancelStatus === 'ALL' || c.status === cancelStatus;
                 const mReq =
@@ -1438,6 +1577,7 @@ export default function AdminReportsPage() {
             {(() => {
               const pq = poRepSearch.trim().toLowerCase();
               const filteredPos = (kit.purchaseOrders || []).filter((po: any) => {
+                if (!matchesDateFilter(po.createdAt)) return false;
                 const mCat = poRepCat === 'ALL' || po.category === poRepCat;
                 const mStatus = poRepStatus === 'ALL' || po.status === poRepStatus;
                 const mSearch =
