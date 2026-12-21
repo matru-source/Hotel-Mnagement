@@ -26,6 +26,15 @@ export default function AdminReportsPage() {
   const [cancelPage, setCancelPage] = useState(1);
   const [poPage, setPoPage] = useState(1);
   const [invPage, setInvPage] = useState(1);
+  const [lowPage, setLowPage] = useState(1);
+  const [lowSearch, setLowSearch] = useState('');
+  const [lowCat, setLowCat] = useState<'ALL' | 'KITCHEN' | 'ROOMS'>('ALL');
+  const [invSearch, setInvSearch] = useState('');
+  const [invCat, setInvCat] = useState<'ALL' | 'KITCHEN' | 'ROOMS'>('ALL');
+  const [invStatus, setInvStatus] = useState<'ALL' | 'LOW' | 'IN_STOCK'>('ALL');
+  const [poRepSearch, setPoRepSearch] = useState('');
+  const [poRepCat, setPoRepCat] = useState<'ALL' | 'KITCHEN' | 'ROOMS'>('ALL');
+  const [poRepStatus, setPoRepStatus] = useState('ALL');
   const PAGE_SIZE = 10;
   const [rev, setRev] = useState<any>(null);
   const [occ, setOcc] = useState<any>(null);
@@ -63,6 +72,17 @@ export default function AdminReportsPage() {
   }, [loadReports]);
 
   useAutoRefresh(() => loadReports(true), 15000, Boolean(selectedPropertyId));
+
+  function downloadCsvFile(filename: string, rows: Array<Record<string, unknown>>) {
+    const csvText = rows.length ? toCsv(rows) : 'No rows available';
+    const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
 
   function exportCsv() {
     let rows: Array<Record<string, unknown>> = [];
@@ -665,12 +685,82 @@ export default function AdminReportsPage() {
             </div>
 
             {/* Low-Stock & Reorder Summary */}
+            {(() => {
+              const lq = lowSearch.trim().toLowerCase();
+              const filteredLow = lowStockItems.filter((item: any) => {
+                const mCat = lowCat === 'ALL' || item.category === lowCat;
+                const mSearch =
+                  !lq ||
+                  item.name.toLowerCase().includes(lq) ||
+                  item.sku.toLowerCase().includes(lq);
+                return mCat && mSearch;
+              });
+              const lowTotalPages = Math.max(1, Math.ceil(filteredLow.length / PAGE_SIZE));
+              const safeLowPage = Math.min(lowPage, lowTotalPages);
+              const pagedLow = filteredLow.slice(
+                (safeLowPage - 1) * PAGE_SIZE,
+                safeLowPage * PAGE_SIZE,
+              );
+              return (
             <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-3">
-              <h2 className="font-headline text-lg font-semibold text-error">
-                Low-Stock &amp; Reorder Summary ({lowStockItems.length})
-              </h2>
-              {lowStockItems.length === 0 ? (
-                <p className="text-sm text-emerald-700">All inventory items are above minimum threshold.</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-headline text-lg font-semibold text-error">
+                  Low-Stock &amp; Reorder Summary ({filteredLow.length})
+                </h2>
+                <div className="flex flex-wrap items-center gap-2 no-print">
+                  <input
+                    type="text"
+                    placeholder="Search item or SKU..."
+                    value={lowSearch}
+                    onChange={(e) => {
+                      setLowSearch(e.target.value);
+                      setLowPage(1);
+                    }}
+                    className="rounded-full border border-light-outline-variant bg-light-surface px-3 py-1.5 text-xs w-44"
+                  />
+                  <select
+                    value={lowCat}
+                    onChange={(e) => {
+                      setLowCat(e.target.value as 'ALL' | 'KITCHEN' | 'ROOMS');
+                      setLowPage(1);
+                    }}
+                    className="rounded-full border border-light-outline-variant bg-light-surface px-3 py-1.5 text-xs font-semibold"
+                  >
+                    <option value="ALL">All Categories</option>
+                    <option value="KITCHEN">Kitchen</option>
+                    <option value="ROOMS">Rooms</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadCsvFile(
+                        'low-stock-reorder-report.csv',
+                        filteredLow.map((item: any) => {
+                          const shortage = Math.max(
+                            0,
+                            Number(item.minStockThreshold) - Number(item.currentStock),
+                          );
+                          return {
+                            ItemName: item.name,
+                            SKU: item.sku,
+                            Category: item.category,
+                            CurrentStock: `${item.currentStock} ${item.unit}`,
+                            MinThreshold: `${item.minStockThreshold} ${item.unit}`,
+                            Shortage: `${shortage} ${item.unit}`,
+                            UnitPriceINR: Number(item.unitCost).toFixed(2),
+                            EstReorderCostINR: (shortage * Number(item.unitCost)).toFixed(2),
+                          };
+                        }),
+                      )
+                    }
+                    className="px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold"
+                  >
+                    Export CSV
+                  </button>
+                </div>
+              </div>
+              {pagedLow.length === 0 ? (
+                <p className="text-sm text-emerald-700">No low-stock items match your filter.</p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
@@ -686,7 +776,7 @@ export default function AdminReportsPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-light-outline-variant text-xs">
-                      {lowStockItems.map((item: any) => {
+                      {pagedLow.map((item: any) => {
                         const shortage = Math.max(
                           0,
                           Number(item.minStockThreshold) - Number(item.currentStock),
@@ -721,15 +811,124 @@ export default function AdminReportsPage() {
                   </table>
                 </div>
               )}
+              {lowTotalPages > 1 && (
+                <div className="flex items-center justify-between pt-2 border-t border-light-outline-variant text-xs">
+                  <span className="text-light-on-surface-variant">
+                    Page {safeLowPage} of {lowTotalPages}
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={safeLowPage <= 1}
+                      onClick={() => setLowPage((p) => Math.max(1, p - 1))}
+                      className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={safeLowPage >= lowTotalPages}
+                      onClick={() => setLowPage((p) => Math.min(lowTotalPages, p + 1))}
+                      className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
+              );
+            })()}
 
             {/* Available Stock & Valuation Summary */}
+            {(() => {
+              const iq = invSearch.trim().toLowerCase();
+              const filteredInv = invItems.filter((item: any) => {
+                const mCat = invCat === 'ALL' || item.category === invCat;
+                const mStatus =
+                  invStatus === 'ALL' ||
+                  (invStatus === 'LOW' && item.isLowStock) ||
+                  (invStatus === 'IN_STOCK' && !item.isLowStock);
+                const mSearch =
+                  !iq ||
+                  item.name.toLowerCase().includes(iq) ||
+                  item.sku.toLowerCase().includes(iq);
+                return mCat && mStatus && mSearch;
+              });
+              const invTotalPages = Math.max(1, Math.ceil(filteredInv.length / PAGE_SIZE));
+              const safeInvPage = Math.min(invPage, invTotalPages);
+              const pagedInv = filteredInv.slice(
+                (safeInvPage - 1) * PAGE_SIZE,
+                safeInvPage * PAGE_SIZE,
+              );
+              return (
             <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-3">
-              <h2 className="font-headline text-lg font-semibold">
-                Available Stock &amp; Price Valuation ({invItems.length})
-              </h2>
-              {invItems.length === 0 ? (
-                <p className="text-sm text-light-on-surface-variant">No inventory items recorded yet.</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-headline text-lg font-semibold">
+                  Available Stock &amp; Price Valuation ({filteredInv.length})
+                </h2>
+                <div className="flex flex-wrap items-center gap-2 no-print">
+                  <input
+                    type="text"
+                    placeholder="Search item or SKU..."
+                    value={invSearch}
+                    onChange={(e) => {
+                      setInvSearch(e.target.value);
+                      setInvPage(1);
+                    }}
+                    className="rounded-full border border-light-outline-variant bg-light-surface px-3 py-1.5 text-xs w-44"
+                  />
+                  <select
+                    value={invCat}
+                    onChange={(e) => {
+                      setInvCat(e.target.value as 'ALL' | 'KITCHEN' | 'ROOMS');
+                      setInvPage(1);
+                    }}
+                    className="rounded-full border border-light-outline-variant bg-light-surface px-3 py-1.5 text-xs font-semibold"
+                  >
+                    <option value="ALL">All Categories</option>
+                    <option value="KITCHEN">Kitchen</option>
+                    <option value="ROOMS">Rooms</option>
+                  </select>
+                  <select
+                    value={invStatus}
+                    onChange={(e) => {
+                      setInvStatus(e.target.value as 'ALL' | 'LOW' | 'IN_STOCK');
+                      setInvPage(1);
+                    }}
+                    className="rounded-full border border-light-outline-variant bg-light-surface px-3 py-1.5 text-xs font-semibold"
+                  >
+                    <option value="ALL">All Statuses</option>
+                    <option value="LOW">Low Stock Only</option>
+                    <option value="IN_STOCK">In Stock Only</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadCsvFile(
+                        'available-stock-valuation-report.csv',
+                        filteredInv.map((item: any) => ({
+                          ItemName: item.name,
+                          SKU: item.sku,
+                          Category: item.category,
+                          AvailableStock: `${item.currentStock} ${item.unit}`,
+                          MinThreshold: `${item.minStockThreshold} ${item.unit}`,
+                          UnitPriceINR: Number(item.unitCost).toFixed(2),
+                          TotalValueINR: (
+                            Number(item.currentStock) * Number(item.unitCost)
+                          ).toFixed(2),
+                          Status: item.isLowStock ? 'LOW STOCK' : 'IN STOCK',
+                        })),
+                      )
+                    }
+                    className="px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold"
+                  >
+                    Export CSV
+                  </button>
+                </div>
+              </div>
+              {pagedInv.length === 0 ? (
+                <p className="text-sm text-light-on-surface-variant">No inventory items match your filter.</p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
@@ -745,9 +944,7 @@ export default function AdminReportsPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-light-outline-variant text-xs">
-                      {invItems
-                        .slice((invPage - 1) * PAGE_SIZE, invPage * PAGE_SIZE)
-                        .map((item: any) => {
+                      {pagedInv.map((item: any) => {
                         const stockVal = Number(item.currentStock) * Number(item.unitCost);
                         return (
                           <tr key={item.id}>
@@ -786,15 +983,15 @@ export default function AdminReportsPage() {
                   </table>
                 </div>
               )}
-              {invItems.length > PAGE_SIZE && (
+              {invTotalPages > 1 && (
                 <div className="flex items-center justify-between pt-2 border-t border-light-outline-variant text-xs">
                   <span className="text-light-on-surface-variant">
-                    Page {invPage} of {Math.ceil(invItems.length / PAGE_SIZE)}
+                    Page {safeInvPage} of {invTotalPages}
                   </span>
                   <div className="flex gap-2">
                     <button
                       type="button"
-                      disabled={invPage <= 1}
+                      disabled={safeInvPage <= 1}
                       onClick={() => setInvPage((p) => Math.max(1, p - 1))}
                       className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
                     >
@@ -802,8 +999,8 @@ export default function AdminReportsPage() {
                     </button>
                     <button
                       type="button"
-                      disabled={invPage >= Math.ceil(invItems.length / PAGE_SIZE)}
-                      onClick={() => setInvPage((p) => p + 1)}
+                      disabled={safeInvPage >= invTotalPages}
+                      onClick={() => setInvPage((p) => Math.min(invTotalPages, p + 1))}
                       className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
                     >
                       Next
@@ -812,11 +1009,92 @@ export default function AdminReportsPage() {
                 </div>
               )}
             </div>
+              );
+            })()}
 
+            {(() => {
+              const pq = poRepSearch.trim().toLowerCase();
+              const filteredPos = (kit.purchaseOrders || []).filter((po: any) => {
+                const mCat = poRepCat === 'ALL' || po.category === poRepCat;
+                const mStatus = poRepStatus === 'ALL' || po.status === poRepStatus;
+                const mSearch =
+                  !pq ||
+                  po.poNumber.toLowerCase().includes(pq) ||
+                  (po.supplier?.name || '').toLowerCase().includes(pq);
+                return mCat && mStatus && mSearch;
+              });
+              const poTotalPages = Math.max(1, Math.ceil(filteredPos.length / PAGE_SIZE));
+              const safePoPage = Math.min(poPage, poTotalPages);
+              const pagedPos = filteredPos.slice(
+                (safePoPage - 1) * PAGE_SIZE,
+                safePoPage * PAGE_SIZE,
+              );
+              return (
             <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-3">
-              <h2 className="font-headline text-lg font-semibold">Purchase Orders Report</h2>
-              {(kit.purchaseOrders || []).length === 0 ? (
-                <p className="text-sm text-light-on-surface-variant">No purchase orders recorded yet.</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-headline text-lg font-semibold">
+                  Purchase Orders Report ({filteredPos.length})
+                </h2>
+                <div className="flex flex-wrap items-center gap-2 no-print">
+                  <input
+                    type="text"
+                    placeholder="Search PO # or supplier..."
+                    value={poRepSearch}
+                    onChange={(e) => {
+                      setPoRepSearch(e.target.value);
+                      setPoPage(1);
+                    }}
+                    className="rounded-full border border-light-outline-variant bg-light-surface px-3 py-1.5 text-xs w-44"
+                  />
+                  <select
+                    value={poRepCat}
+                    onChange={(e) => {
+                      setPoRepCat(e.target.value as 'ALL' | 'KITCHEN' | 'ROOMS');
+                      setPoPage(1);
+                    }}
+                    className="rounded-full border border-light-outline-variant bg-light-surface px-3 py-1.5 text-xs font-semibold"
+                  >
+                    <option value="ALL">All Categories</option>
+                    <option value="KITCHEN">Kitchen</option>
+                    <option value="ROOMS">Rooms</option>
+                  </select>
+                  <select
+                    value={poRepStatus}
+                    onChange={(e) => {
+                      setPoRepStatus(e.target.value);
+                      setPoPage(1);
+                    }}
+                    className="rounded-full border border-light-outline-variant bg-light-surface px-3 py-1.5 text-xs font-semibold"
+                  >
+                    <option value="ALL">All Statuses</option>
+                    <option value="PENDING_ADMIN_APPROVAL">Pending Approval</option>
+                    <option value="APPROVED">Approved</option>
+                    <option value="RECEIVED">Received</option>
+                    <option value="REJECTED">Rejected</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadCsvFile(
+                        'purchase-orders-report.csv',
+                        filteredPos.map((po: any) => ({
+                          PONumber: po.poNumber,
+                          Category: po.category,
+                          Supplier: po.supplier?.name || '',
+                          AmountINR: Number(po.totalAmount).toFixed(2),
+                          Status: po.status,
+                          CreatedAt: po.createdAt ? new Date(po.createdAt).toLocaleString() : '',
+                        })),
+                      )
+                    }
+                    className="px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold"
+                  >
+                    Export CSV
+                  </button>
+                </div>
+              </div>
+              {pagedPos.length === 0 ? (
+                <p className="text-sm text-light-on-surface-variant">No purchase orders match your filter.</p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
@@ -831,9 +1109,7 @@ export default function AdminReportsPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-light-outline-variant text-xs">
-                      {kit.purchaseOrders
-                        .slice((poPage - 1) * PAGE_SIZE, poPage * PAGE_SIZE)
-                        .map((po: any) => (
+                      {pagedPos.map((po: any) => (
                         <tr key={po.id}>
                           <td className="py-2 pr-4 font-mono font-semibold">{po.poNumber}</td>
                           <td className="py-2 pr-4">{po.category}</td>
@@ -863,15 +1139,15 @@ export default function AdminReportsPage() {
                   </table>
                 </div>
               )}
-              {(kit.purchaseOrders || []).length > PAGE_SIZE && (
+              {poTotalPages > 1 && (
                 <div className="flex items-center justify-between pt-2 border-t border-light-outline-variant text-xs">
                   <span className="text-light-on-surface-variant">
-                    Page {poPage} of {Math.ceil(kit.purchaseOrders.length / PAGE_SIZE)}
+                    Page {safePoPage} of {poTotalPages}
                   </span>
                   <div className="flex gap-2">
                     <button
                       type="button"
-                      disabled={poPage <= 1}
+                      disabled={safePoPage <= 1}
                       onClick={() => setPoPage((p) => Math.max(1, p - 1))}
                       className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
                     >
@@ -879,8 +1155,8 @@ export default function AdminReportsPage() {
                     </button>
                     <button
                       type="button"
-                      disabled={poPage >= Math.ceil(kit.purchaseOrders.length / PAGE_SIZE)}
-                      onClick={() => setPoPage((p) => p + 1)}
+                      disabled={safePoPage >= poTotalPages}
+                      onClick={() => setPoPage((p) => Math.min(poTotalPages, p + 1))}
                       className="px-3 py-1 rounded-full border border-light-outline-variant disabled:opacity-40"
                     >
                       Next
@@ -889,6 +1165,8 @@ export default function AdminReportsPage() {
                 </div>
               )}
             </div>
+              );
+            })()}
           </div>
           );
         })()}
