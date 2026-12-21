@@ -134,20 +134,32 @@ export class ProcurementService {
       };
     });
 
-    const po = await this.prisma.purchaseOrder.create({
-      data: {
-        organizationId: user.organizationId,
-        propertyId,
-        poNumber: `PO-${Date.now().toString().slice(-6)}`,
-        supplierId: dto.supplierId,
-        category: dto.category as ProcurementCategory,
-        status: PurchaseOrderStatus.PENDING_ADMIN_APPROVAL,
-        totalAmount,
-        notes: dto.notes,
-        createdByUserId: user.sub,
-        items: { create: poItems },
-      },
-      include: { supplier: true, items: true },
+    const po = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.purchaseOrder.create({
+        data: {
+          organizationId: user.organizationId,
+          propertyId,
+          poNumber: `PO-${Date.now().toString().slice(-6)}`,
+          supplierId: dto.supplierId,
+          category: dto.category as ProcurementCategory,
+          status: PurchaseOrderStatus.PENDING_ADMIN_APPROVAL,
+          totalAmount,
+          notes: dto.notes,
+          createdByUserId: user.sub,
+        },
+      });
+
+      await tx.purchaseOrderItem.createMany({
+        data: poItems.map((item) => ({
+          ...item,
+          purchaseOrderId: created.id,
+        })),
+      });
+
+      return tx.purchaseOrder.findUniqueOrThrow({
+        where: { id: created.id },
+        include: { supplier: true, items: true },
+      });
     });
 
     await this.audit.log({
