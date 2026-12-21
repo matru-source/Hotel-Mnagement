@@ -188,7 +188,10 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       icon: Package,
       visible:
         hasPermission(PERMISSION_CODES.PROCUREMENT_PO_MANAGE) ||
-        hasPermission(PERMISSION_CODES.PROCUREMENT_OVERSIGHT),
+        hasPermission(PERMISSION_CODES.PROCUREMENT_OVERSIGHT) ||
+        hasPermission(PERMISSION_CODES.KITCHEN_ORDER_PREPARE) ||
+        hasPermission(PERMISSION_CODES.ROOM_CLEANING_MANAGE) ||
+        hasPermission(PERMISSION_CODES.ROOM_SUPERVISOR_VERIFY),
     },
     {
       href: '/dashboard/admin',

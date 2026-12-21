@@ -32,8 +32,17 @@ interface PoDto {
 }
 
 export default function ProcurementPage() {
-  const { selectedPropertyId } = useAuth();
-  const [activeTab, setActiveTab] = useState<'procurement' | 'stock'>('procurement');
+  const { selectedPropertyId, hasPermission } = useAuth();
+  const canManageProcurement =
+    hasPermission('PROCUREMENT_PO_MANAGE') || hasPermission('PROCUREMENT_OVERSIGHT');
+  const isKitchenOnly = !canManageProcurement && hasPermission('KITCHEN_ORDER_PREPARE');
+  const isRoomsOnly =
+    !canManageProcurement &&
+    (hasPermission('ROOM_CLEANING_MANAGE') || hasPermission('ROOM_SUPERVISOR_VERIFY'));
+  const [activeTab, setActiveTab] = useState<'procurement' | 'stock' | 'usage'>(
+    canManageProcurement ? 'procurement' : 'stock',
+  );
+  const [usageLogs, setUsageLogs] = useState<any[]>([]);
   const [stockSearch, setStockSearch] = useState('');
   const [stockStatusFilter, setStockStatusFilter] = useState<'ALL' | 'LOW' | 'IN_STOCK'>('ALL');
   const [stockPage, setStockPage] = useState(1);
@@ -65,7 +74,7 @@ export default function ProcurementPage() {
       setError(null);
     }
     try {
-      const [invRes, supRes, poRes] = await Promise.all([
+      const [invRes, supRes, poRes, usageRes] = await Promise.all([
         apiFetch<InventoryDto[]>(
           `/properties/${selectedPropertyId}/procurement/inventory?category=${category}`,
         ),
@@ -73,10 +82,12 @@ export default function ProcurementPage() {
         apiFetch<PoDto[]>(
           `/properties/${selectedPropertyId}/procurement/purchase-orders?category=${category}`,
         ),
+        apiFetch<any[]>(`/properties/${selectedPropertyId}/procurement/usage-logs`).catch(() => []),
       ]);
       setInventory(invRes);
       setSuppliers(supRes);
       setPos(poRes);
+      setUsageLogs(usageRes);
       if (supRes.length) {
         setSelectedSupplierId((prev) => prev || supRes[0].id);
       }
@@ -241,17 +252,19 @@ export default function ProcurementPage() {
 
         {/* Tab Switcher */}
         <div className="flex flex-wrap gap-2 border-b border-light-outline-variant pb-3">
-          <button
-            type="button"
-            onClick={() => setActiveTab('procurement')}
-            className={`px-4 py-2 rounded-full text-xs font-semibold transition-colors ${
-              activeTab === 'procurement'
-                ? 'bg-light-primary text-light-on-primary'
-                : 'bg-light-surface border border-light-outline-variant hover:border-light-primary'
-            }`}
-          >
-            Procurement &amp; POs
-          </button>
+          {canManageProcurement && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('procurement')}
+              className={`px-4 py-2 rounded-full text-xs font-semibold transition-colors ${
+                activeTab === 'procurement'
+                  ? 'bg-light-primary text-light-on-primary'
+                  : 'bg-light-surface border border-light-outline-variant hover:border-light-primary'
+              }`}
+            >
+              Procurement &amp; POs
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -266,6 +279,17 @@ export default function ProcurementPage() {
           >
             All Inventory &amp; Stock ({inventory.length})
           </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('usage')}
+            className={`px-4 py-2 rounded-full text-xs font-semibold transition-colors ${
+              activeTab === 'usage'
+                ? 'bg-light-primary text-light-on-primary'
+                : 'bg-light-surface border border-light-outline-variant hover:border-light-primary'
+            }`}
+          >
+            Usage History Log ({usageLogs.length})
+          </button>
         </div>
 
         {loading && inventory.length === 0 && (
@@ -274,7 +298,7 @@ export default function ProcurementPage() {
           </div>
         )}
 
-        {activeTab === 'procurement' && (
+        {activeTab === 'procurement' && canManageProcurement && (
           <>
             {/* Low Stock Highlights */}
         {lowStockItems.length > 0 && (
@@ -505,6 +529,8 @@ export default function ProcurementPage() {
           const PAGE_SIZE = 10;
           const q = stockSearch.trim().toLowerCase();
           const filtered = inventory.filter((item) => {
+            if (isKitchenOnly && item.category !== 'KITCHEN') return false;
+            if (isRoomsOnly && item.category !== 'ROOMS') return false;
             const matchesSearch =
               !q ||
               item.name.toLowerCase().includes(q) ||
@@ -565,7 +591,8 @@ export default function ProcurementPage() {
                         <th className="py-2 pr-4">Current Stock</th>
                         <th className="py-2 pr-4">Min Threshold</th>
                         <th className="py-2 pr-4">Unit Cost</th>
-                        <th className="py-2">Status</th>
+                        <th className="py-2 pr-4">Status</th>
+                        <th className="py-2 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-light-outline-variant">
@@ -589,7 +616,7 @@ export default function ProcurementPage() {
                           <td className="py-2.5 pr-4 font-mono">
                             ₹{Number(item.unitCost).toFixed(2)}
                           </td>
-                          <td className="py-2.5">
+                          <td className="py-2.5 pr-4">
                             <span
                               className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
                                 item.isLowStock
@@ -599,6 +626,46 @@ export default function ProcurementPage() {
                             >
                               {item.isLowStock ? 'LOW STOCK' : 'IN STOCK'}
                             </span>
+                          </td>
+                          <td className="py-2.5 text-right">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!selectedPropertyId) return;
+                                const qtyStr = window.prompt(
+                                  `Deduct usage for ${item.name} (Available: ${item.currentStock} ${item.unit}):`,
+                                  '1',
+                                );
+                                if (!qtyStr) return;
+                                const qty = Number(qtyStr);
+                                if (!Number.isFinite(qty) || qty <= 0) {
+                                  setError('Please enter a valid positive quantity.');
+                                  return;
+                                }
+                                const reason = window.prompt(
+                                  'Reason (e.g., Kitchen Prep, Room Cleaning, Wastage):',
+                                  item.category === 'KITCHEN' ? 'Kitchen Prep' : 'Room Cleaning',
+                                );
+                                if (!reason || reason.trim().length < 2) return;
+                                setError(null);
+                                try {
+                                  await apiFetch(
+                                    `/properties/${selectedPropertyId}/procurement/inventory/${item.id}/usage`,
+                                    {
+                                      method: 'POST',
+                                      body: JSON.stringify({ quantity: qty, reason: reason.trim() }),
+                                    },
+                                  );
+                                  setToast(`Deducted ${qty} ${item.unit} of ${item.name}.`);
+                                  loadData(true);
+                                } catch (e) {
+                                  setError(e instanceof Error ? e.message : 'Failed to record usage');
+                                }
+                              }}
+                              className="px-3 py-1 rounded-full border border-light-outline-variant bg-light-surface text-xs font-semibold hover:border-light-primary"
+                            >
+                              - Record Usage
+                            </button>
                           </td>
                         </tr>
                       ))}
@@ -635,6 +702,60 @@ export default function ProcurementPage() {
             </section>
           );
         })()}
+
+        {activeTab === 'usage' && (
+          <section className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-4">
+            <h2 className="font-headline text-lg font-semibold">
+              Inventory Usage History Log ({usageLogs.length})
+            </h2>
+            {usageLogs.length === 0 ? (
+              <p className="text-sm text-light-tertiary py-4">No usage recorded yet.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-light-outline-variant text-xs uppercase text-light-tertiary">
+                    <tr>
+                      <th className="py-2 pr-4">Date &amp; Time</th>
+                      <th className="py-2 pr-4">Item &amp; SKU</th>
+                      <th className="py-2 pr-4">Used</th>
+                      <th className="py-2 pr-4">Stock Change</th>
+                      <th className="py-2 pr-4">Reason</th>
+                      <th className="py-2">Recorded By</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-light-outline-variant text-xs">
+                    {usageLogs.map((log: any) => {
+                      const m = log.metadata || {};
+                      return (
+                        <tr key={log.id}>
+                          <td className="py-2.5 pr-4 font-mono text-light-tertiary">
+                            {new Date(log.createdAt).toLocaleString()}
+                          </td>
+                          <td className="py-2.5 pr-4">
+                            <div className="font-semibold">{m.itemName || 'Item'}</div>
+                            <div className="font-mono text-light-tertiary">{m.sku || ''}</div>
+                          </td>
+                          <td className="py-2.5 pr-4 font-mono font-semibold text-red-700">
+                            -{m.quantity} {m.unit}
+                          </td>
+                          <td className="py-2.5 pr-4 font-mono text-light-tertiary">
+                            {m.previousStock} → {m.newStock} {m.unit}
+                          </td>
+                          <td className="py-2.5 pr-4">{m.reason || '—'}</td>
+                          <td className="py-2.5">
+                            {log.actor
+                              ? `${log.actor.firstName} ${log.actor.lastName}`
+                              : 'Staff'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        )}
       </div>
   );
 }

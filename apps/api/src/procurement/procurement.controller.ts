@@ -88,4 +88,27 @@ export class ProcurementController {
   ) {
     return this.procurementService.receiveGoods(propertyId, poId, user);
   }
+
+  @Post('inventory/:itemId/usage')
+  @RequirePermissions(PERMISSION_CODES.PROPERTY_VIEW)
+  recordUsage(
+    @Param('propertyId') propertyId: string,
+    @Param('itemId') itemId: string,
+    @Body() body: { quantity: number; reason: string },
+    @CurrentUser() user: JwtUserPayload,
+  ) {
+    return this.procurementService.recordInventoryUsage(
+      propertyId,
+      itemId,
+      body.quantity,
+      body.reason,
+      user,
+    );
+  }
+
+  @Get('usage-logs')
+  @RequirePermissions(PERMISSION_CODES.PROPERTY_VIEW)
+  listUsageLogs(@Param('propertyId') propertyId: string) {
+    return this.procurementService.listUsageLogs(propertyId);
+  }
 }

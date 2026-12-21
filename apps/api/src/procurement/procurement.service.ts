@@ -243,4 +243,98 @@ export class ProcurementService {
       });
     });
   }
+
+  async recordInventoryUsage(
+    propertyId: string,
+    itemId: string,
+    quantity: number,
+    reason: string,
+    user: JwtUserPayload,
+  ) {
+    const qty = Number(quantity);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      throw new BadRequestException('Usage quantity must be greater than 0');
+    }
+    const cleanReason = (reason || '').trim();
+    if (cleanReason.length < 2) {
+      throw new BadRequestException('Please enter a usage reason (at least 2 characters)');
+    }
+
+    const item = await this.prisma.inventoryItem.findFirst({
+      where: { id: itemId, propertyId },
+    });
+    if (!item) {
+      throw new NotFoundException('Inventory item not found');
+    }
+
+    const perms = new Set(user.permissions || []);
+    const isAdminOrProcurement =
+      perms.has('PROCUREMENT_PO_MANAGE') ||
+      perms.has('PROCUREMENT_OVERSIGHT') ||
+      user.roles?.includes('SUPER_ADMIN') ||
+      user.roles?.includes('MASTER_MANAGER');
+    const canKitchen = perms.has('KITCHEN_ORDER_PREPARE') && item.category === 'KITCHEN';
+    const canRooms =
+      (perms.has('ROOM_CLEANING_MANAGE') || perms.has('ROOM_SUPERVISOR_VERIFY')) &&
+      item.category === 'ROOMS';
+
+    if (!isAdminOrProcurement && !canKitchen && !canRooms) {
+      throw new BadRequestException(
+        `You do not have permission to record usage for ${item.category} items.`,
+      );
+    }
+
+    const current = Number(item.currentStock);
+    if (qty > current) {
+      throw new BadRequestException(
+        `Cannot deduct ${qty} ${item.unit}; only ${current} ${item.unit} in stock.`,
+      );
+    }
+
+    const newStock = Number((current - qty).toFixed(2));
+    const updated = await this.prisma.inventoryItem.update({
+      where: { id: item.id },
+      data: {
+        currentStock: newStock,
+      },
+    });
+
+    await this.audit.log({
+      organizationId: item.organizationId,
+      propertyId,
+      actorUserId: user.sub,
+      action: 'INVENTORY_USAGE_RECORDED',
+      entityType: 'InventoryItem',
+      entityId: item.id,
+      metadata: {
+        itemName: item.name,
+        sku: item.sku,
+        category: item.category,
+        quantity: qty,
+        unit: item.unit,
+        reason: cleanReason,
+        previousStock: current,
+        newStock,
+      },
+    });
+
+    return updated;
+  }
+
+  async listUsageLogs(propertyId: string) {
+    const logs = await this.prisma.auditLog.findMany({
+      where: {
+        propertyId,
+        action: 'INVENTORY_USAGE_RECORDED',
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+      include: {
+        actor: {
+          select: { id: true, firstName: true, lastName: true, username: true },
+        },
+      },
+    });
+    return logs;
+  }
 }
