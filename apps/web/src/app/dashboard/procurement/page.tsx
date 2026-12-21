@@ -324,6 +324,9 @@ export default function ProcurementPage() {
         {/* Purchase Orders Table */}
         <section className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-3">
           <h2 className="font-headline text-lg font-semibold">Purchase Orders</h2>
+          {pos.length === 0 ? (
+            <p className="text-sm text-light-tertiary">No purchase orders yet.</p>
+          ) : (
           <div className="divide-y divide-light-outline-variant">
             {pos.map((po) => (
               <div
@@ -361,6 +364,75 @@ export default function ProcurementPage() {
               </div>
             ))}
           </div>
+          )}
+        </section>
+
+        {/* All Inventory Items & Current Stock */}
+        <section className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-headline text-lg font-semibold">
+              All Inventory Items &amp; Current Stock ({inventory.length})
+            </h2>
+            <span className="text-xs text-light-tertiary">
+              Filtered by: {category === 'ALL' ? 'All Items' : category === 'KITCHEN' ? 'Kitchen & Restaurant' : 'Hotel Rooms'}
+            </span>
+          </div>
+          {inventory.length === 0 ? (
+            <p className="text-sm text-light-tertiary">No inventory items found in this category.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-light-outline-variant text-xs uppercase text-light-tertiary">
+                  <tr>
+                    <th className="py-2 pr-4">Item &amp; SKU</th>
+                    <th className="py-2 pr-4">Category</th>
+                    <th className="py-2 pr-4">Current Stock</th>
+                    <th className="py-2 pr-4">Min Threshold</th>
+                    <th className="py-2 pr-4">Unit Cost</th>
+                    <th className="py-2">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-light-outline-variant">
+                  {inventory.map((item) => {
+                    const isLow = item.isLowStock;
+                    return (
+                      <tr key={item.id}>
+                        <td className="py-2.5 pr-4">
+                          <div className="font-semibold">{item.name}</div>
+                          <div className="text-xs font-mono text-light-tertiary">{item.sku}</div>
+                        </td>
+                        <td className="py-2.5 pr-4">
+                          <span className="px-2 py-0.5 rounded-full bg-light-surface-container text-xs">
+                            {item.category}
+                          </span>
+                        </td>
+                        <td className="py-2.5 pr-4 font-mono font-semibold">
+                          {item.currentStock} {item.unit}
+                        </td>
+                        <td className="py-2.5 pr-4 font-mono text-light-tertiary">
+                          {item.minStockThreshold} {item.unit}
+                        </td>
+                        <td className="py-2.5 pr-4 font-mono">
+                          ₹{Number(item.unitCost).toFixed(2)}
+                        </td>
+                        <td className="py-2.5">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+                              isLow
+                                ? 'bg-red-50 text-red-700 border border-red-200'
+                                : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            }`}
+                          >
+                            {isLow ? 'LOW STOCK' : 'IN STOCK'}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
 
         {/* Add Supplier & Add Inventory Item */}
