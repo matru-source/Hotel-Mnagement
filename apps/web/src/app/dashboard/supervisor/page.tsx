@@ -82,7 +82,7 @@ export default function RoomSupervisorPage() {
   const verifiedRooms = rooms.filter((r) => r.cleaningStatus === 'INSPECTED');
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
+    <div className="max-w-7xl mx-auto space-y-6">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-light-outline-variant pb-4">
           <div>
             <h1 className="font-headline text-2xl font-semibold">
@@ -131,29 +131,29 @@ export default function RoomSupervisorPage() {
               All 18 rooms are verified and ready!
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {pendingRooms.map((room) => {
                 const checks = getRoomChecks(room.id);
                 return (
                   <article
                     key={room.id}
-                    className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 shadow-sm space-y-4"
+                    className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 shadow-sm flex flex-col justify-between gap-4"
                   >
-                    <div className="flex items-center justify-between border-b border-light-outline-variant pb-3">
+                    <div className="flex items-start justify-between gap-2 border-b border-light-outline-variant pb-3">
                       <div>
-                        <h2 className="font-headline text-xl font-semibold">
+                        <h2 className="font-headline text-lg font-semibold">
                           Room {room.roomNumber} · {room.roomType?.name || 'Suite'}
                         </h2>
                         <span className="font-mono text-xs text-light-on-surface-variant">
-                          Current Status: {room.cleaningStatus}
+                          Status: {room.cleaningStatus}
                         </span>
                       </div>
-                      <span className="px-3 py-1 rounded-full bg-light-secondary/35 text-light-on-secondary text-xs font-semibold">
+                      <span className="shrink-0 px-2.5 py-1 rounded-full bg-light-secondary/35 text-light-on-secondary text-[11px] font-semibold">
                         Needs Inspection
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 gap-2">
                       {[
                         ['bedAndLinens', 'Bed & Linens'],
                         ['bathroomAndToiletries', 'Bathroom & Toiletries'],
@@ -198,7 +198,7 @@ export default function RoomSupervisorPage() {
             </div>
           )
         ) : (
-          <div className="space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {verifiedRooms.map((room) => (
               <div
                 key={room.id}
