@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { PERMISSION_CODES } from '@hrms/shared';
-import { Plus, Search, UserCheck, UserX } from 'lucide-react';
+import { Eye, EyeOff, Plus, Search, UserCheck, UserX } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { ApiError, apiFetch } from '@/lib/api-client';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
@@ -58,6 +58,7 @@ export default function UsersPage() {
   const [formFirstName, setFormFirstName] = useState('');
   const [formLastName, setFormLastName] = useState('');
   const [formPassword, setFormPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [formRoleId, setFormRoleId] = useState('');
   const [formPropertyId, setFormPropertyId] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -320,16 +321,26 @@ export default function UsersPage() {
               <label className="block text-xs font-semibold text-slate-700">
                 Temporary Password (min 8 chars)
               </label>
-              <input
-                type="password"
-                name="staff-temp-password"
-                autoComplete="new-password"
-                required
-                minLength={8}
-                value={formPassword}
-                onChange={(e) => setFormPassword(e.target.value)}
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-              />
+              <div className="relative mt-1">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  name="staff-temp-password"
+                  autoComplete="new-password"
+                  required
+                  minLength={8}
+                  value={formPassword}
+                  onChange={(e) => setFormPassword(e.target.value)}
+                  className="w-full rounded-md border border-slate-300 px-3 py-2 pr-10 text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-500 hover:text-slate-700"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700">Role</label>
