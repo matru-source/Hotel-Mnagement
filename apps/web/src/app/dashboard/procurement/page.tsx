@@ -464,62 +464,137 @@ export default function ProcurementPage() {
             <h2 className="font-headline text-lg font-semibold">
               Add Inventory Item (Kitchen or Rooms)
             </h2>
-            <div className="grid grid-cols-2 gap-2.5">
-              <input
-                type="text"
-                placeholder="Item name"
-                value={newItem.name}
-                onChange={(e) => setNewItem({ ...newItem, name: e.target.value })}
-                className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm"
-                required
-              />
-              <input
-                type="text"
-                placeholder="SKU (e.g. KIT-02)"
-                value={newItem.sku}
-                onChange={(e) => setNewItem({ ...newItem, sku: e.target.value })}
-                className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm font-mono"
-                required
-              />
-              <select
-                value={newItem.category}
-                onChange={(e) =>
-                  setNewItem({ ...newItem, category: e.target.value as 'KITCHEN' | 'ROOMS' })
-                }
-                className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm"
-              >
-                <option value="KITCHEN">Kitchen &amp; Restaurant</option>
-                <option value="ROOMS">Hotel Rooms</option>
-              </select>
-              <input
-                type="text"
-                placeholder="Unit (kg, L, pcs)"
-                value={newItem.unit}
-                onChange={(e) => setNewItem({ ...newItem, unit: e.target.value })}
-                className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm"
-              />
-              <input
-                type="number"
-                placeholder="Min Stock Alert"
-                value={newItem.minStockThreshold}
-                onChange={(e) => setNewItem({ ...newItem, minStockThreshold: e.target.value })}
-                className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm font-mono"
-              />
-              <input
-                type="number"
-                placeholder="Unit Cost (₹)"
-                value={newItem.unitCost}
-                onChange={(e) => setNewItem({ ...newItem, unitCost: e.target.value })}
-                className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm font-mono"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={!newItem.name.trim() || !newItem.sku.trim()}
-              className="w-full py-2.5 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              + Add Inventory Item
-            </button>
+            {(() => {
+              const prefix = newItem.category === 'KITCHEN' ? 'KIT' : 'RM';
+              const slug = (newItem.name.trim().replace(/[^a-zA-Z0-9]+/g, '').toUpperCase().slice(0, 6) || 'ITEM');
+              let num = 1;
+              let suggestedSku = `${prefix}-${slug}-0${num}`;
+              while (inventory.some((i) => i.sku.toLowerCase() === suggestedSku.toLowerCase())) {
+                num += 1;
+                suggestedSku = `${prefix}-${slug}-${num < 10 ? `0${num}` : num}`;
+              }
+              const isDuplicateSku =
+                newItem.sku.trim().length > 0 &&
+                inventory.some(
+                  (i) => i.sku.trim().toLowerCase() === newItem.sku.trim().toLowerCase(),
+                );
+              return (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-light-on-surface-variant mb-1">
+                        Item Name *
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Harpic, Basmati Rice"
+                        value={newItem.name}
+                        onChange={(e) => setNewItem({ ...newItem, name: e.target.value })}
+                        className="w-full rounded-xl border border-light-outline-variant px-3 py-2 text-sm"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block text-xs font-semibold text-light-on-surface-variant">
+                          SKU Code *
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setNewItem({ ...newItem, sku: suggestedSku })}
+                          className="text-[11px] font-mono font-semibold text-light-primary hover:underline"
+                        >
+                          Use: {suggestedSku}
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        placeholder={`e.g. ${suggestedSku}`}
+                        value={newItem.sku}
+                        onChange={(e) => setNewItem({ ...newItem, sku: e.target.value.toUpperCase() })}
+                        className={`w-full rounded-xl border px-3 py-2 text-sm font-mono ${
+                          isDuplicateSku
+                            ? 'border-red-500 bg-red-50/40 focus:outline-none'
+                            : 'border-light-outline-variant'
+                        }`}
+                        required
+                      />
+                      {isDuplicateSku && (
+                        <p className="mt-1 text-xs font-medium text-red-600">
+                          SKU {newItem.sku.trim()} already exists.
+                        </p>
+                      )}
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-light-on-surface-variant mb-1">
+                        Category
+                      </label>
+                      <select
+                        value={newItem.category}
+                        onChange={(e) =>
+                          setNewItem({ ...newItem, category: e.target.value as 'KITCHEN' | 'ROOMS' })
+                        }
+                        className="w-full rounded-xl border border-light-outline-variant bg-light-surface px-3 py-2 text-sm"
+                      >
+                        <option value="KITCHEN">Kitchen &amp; Restaurant</option>
+                        <option value="ROOMS">Hotel Rooms</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-light-on-surface-variant mb-1">
+                        Unit (Measurement)
+                      </label>
+                      <select
+                        value={newItem.unit}
+                        onChange={(e) => setNewItem({ ...newItem, unit: e.target.value })}
+                        className="w-full rounded-xl border border-light-outline-variant bg-light-surface px-3 py-2 text-sm"
+                      >
+                        <option value="pcs">Pieces (pcs)</option>
+                        <option value="pkt">Packet (pkt)</option>
+                        <option value="kg">Kilogram (kg)</option>
+                        <option value="L">Litre (L)</option>
+                        <option value="kits">Kits (kits)</option>
+                        <option value="box">Box (box)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-light-on-surface-variant mb-1">
+                        Min Stock Alert (Threshold)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        placeholder="e.g. 10"
+                        value={newItem.minStockThreshold}
+                        onChange={(e) => setNewItem({ ...newItem, minStockThreshold: e.target.value })}
+                        className="w-full rounded-xl border border-light-outline-variant px-3 py-2 text-sm font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-light-on-surface-variant mb-1">
+                        Unit Cost (₹ per {newItem.unit})
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="e.g. 100"
+                        value={newItem.unitCost}
+                        onChange={(e) => setNewItem({ ...newItem, unitCost: e.target.value })}
+                        className="w-full rounded-xl border border-light-outline-variant px-3 py-2 text-sm font-mono"
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={!newItem.name.trim() || !newItem.sku.trim() || isDuplicateSku}
+                    className="w-full py-2.5 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    + Add Inventory Item
+                  </button>
+                </>
+              );
+            })()}
           </form>
         </section>
           </>
