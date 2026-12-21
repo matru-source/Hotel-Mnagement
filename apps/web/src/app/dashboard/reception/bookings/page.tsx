@@ -740,7 +740,11 @@ export default function BookingsPage() {
             </button>
           </div>
 
-          {availability && (
+          {!availability ? (
+            <div className="border-t border-slate-100 pt-4">
+              <HotelLoader label="Checking room availability..." />
+            </div>
+          ) : (
             <form onSubmit={handleCreateBooking} className="space-y-4 border-t border-slate-100 pt-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs text-slate-600">
