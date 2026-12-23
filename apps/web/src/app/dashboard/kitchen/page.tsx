@@ -42,6 +42,7 @@ export default function KitchenDisplayAndBillingPage() {
   const [mainTab, setMainTab] = useState<'kds' | 'billing'>('kds');
   const [ticketFilter, setTicketFilter] = useState<'ALL' | 'ROOM' | 'TABLE'>('ALL');
   const [selectedBillOrder, setSelectedBillOrder] = useState<FoodOrderDto | null>(null);
+  const [selectedUnpaidTable, setSelectedUnpaidTable] = useState<string | null>(null);
   const [discountType, setDiscountType] = useState<'AMOUNT' | 'PERCENT'>('PERCENT');
   const [discountValue, setDiscountValue] = useState('');
   const [discountReason, setDiscountReason] = useState('');
@@ -82,6 +83,23 @@ export default function KitchenDisplayAndBillingPage() {
           null
         );
       });
+      setSelectedUnpaidTable((prevTable) => {
+        const unpaidTables = res.filter(
+          (o) =>
+            o.source !== 'ROOM_QR' &&
+            o.status !== 'PENDING_WAITER' &&
+            o.status !== 'CANCELLED' &&
+            o.status !== 'REJECTED' &&
+            o.paymentStatus !== 'PAID',
+        );
+        if (
+          prevTable &&
+          unpaidTables.some((o) => (o.table?.tableNumber || 'Counter') === prevTable)
+        ) {
+          return prevTable;
+        }
+        return unpaidTables[0] ? unpaidTables[0].table?.tableNumber || 'Counter' : null;
+      });
     } catch {
       // ignore silent background errors
     }
@@ -112,34 +130,71 @@ export default function KitchenDisplayAndBillingPage() {
     });
   }
 
-  async function settleCounterBill(
-    orderId: string,
+  async function settleMergedOrders(
+    targetOrders: FoodOrderDto[],
     paymentMode: 'CASH' | 'ONLINE' | 'CARD' | 'UPI',
   ) {
-    if (!selectedPropertyId) return;
+    if (!selectedPropertyId || targetOrders.length === 0) return;
     const numericDiscount = Number(discountValue || 0);
-    await runLocked(`bill-${orderId}`, async () => {
+    const totalSub = targetOrders.reduce((s, o) => s + Number(o.subtotal), 0);
+    const lockKey = `bill-group-${targetOrders.map((o) => o.id).join('-')}`;
+
+    await runLocked(lockKey, async () => {
       try {
-        const updated = await apiFetch<FoodOrderDto>(
-          `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/kitchen-bill`,
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              paymentMode,
-              ...(numericDiscount > 0
-                ? {
-                    discountType,
-                    discountValue: numericDiscount,
-                    discountReason: discountReason.trim() || undefined,
-                  }
-                : {}),
-            }),
-          },
-        );
-        setSelectedBillOrder(updated);
+        let remainingFlatDiscount =
+          discountType === 'AMOUNT' ? Math.min(totalSub, Math.max(0, numericDiscount)) : 0;
+
+        let lastUpdated: FoodOrderDto | null = null;
+        for (let idx = 0; idx < targetOrders.length; idx++) {
+          const ord = targetOrders[idx];
+          const ordSub = Number(ord.subtotal);
+          let discPayload: Record<string, unknown> = {};
+
+          if (numericDiscount > 0) {
+            if (discountType === 'PERCENT') {
+              discPayload = {
+                discountType: 'PERCENT',
+                discountValue: numericDiscount,
+                discountReason: discountReason.trim() || undefined,
+              };
+            } else {
+              const isLast = idx === targetOrders.length - 1;
+              const share = isLast
+                ? remainingFlatDiscount
+                : totalSub > 0
+                  ? Number(((ordSub / totalSub) * Math.min(totalSub, numericDiscount)).toFixed(2))
+                  : 0;
+              const clampedShare = Math.min(ordSub, Math.max(0, share));
+              remainingFlatDiscount = Math.max(0, Number((remainingFlatDiscount - clampedShare).toFixed(2)));
+              if (clampedShare > 0) {
+                discPayload = {
+                  discountType: 'AMOUNT',
+                  discountValue: clampedShare,
+                  discountReason: discountReason.trim() || undefined,
+                };
+              }
+            }
+          }
+
+          lastUpdated = await apiFetch<FoodOrderDto>(
+            `/properties/${selectedPropertyId}/restaurant/orders/${ord.id}/kitchen-bill`,
+            {
+              method: 'POST',
+              body: JSON.stringify({
+                paymentMode,
+                ...discPayload,
+              }),
+            },
+          );
+        }
+
+        if (lastUpdated) setSelectedBillOrder(lastUpdated);
+        setSelectedUnpaidTable(null);
         setDiscountValue('');
         setDiscountReason('');
-        setToast(`Bill settled via ${paymentMode}. Ready for thermal print.`);
+        setToast(
+          `Settled ${targetOrders.length} order(s) via ${paymentMode}. Ready for thermal print.`,
+        );
         loadOrders();
       } catch (e) {
         setToast(e instanceof Error ? e.message : 'Failed to settle counter bill');
@@ -494,36 +549,122 @@ export default function KitchenDisplayAndBillingPage() {
       )}
 
       {/* TAB 2: RESTAURANT COUNTER BILLING (58MM/80MM) */}
-      {mainTab === 'billing' && (
+      {mainTab === 'billing' && (() => {
+        const unpaidOrders = restaurantBills.filter((b) => b.paymentStatus !== 'PAID');
+        const paidOrders = restaurantBills.filter((b) => b.paymentStatus === 'PAID');
+
+        const unpaidGroupsMap = new Map<
+          string,
+          {
+            tableNumber: string;
+            orders: FoodOrderDto[];
+            subtotal: number;
+            taxAmount: number;
+            serviceChargeAmount: number;
+            totalAmount: number;
+          }
+        >();
+        for (const o of unpaidOrders) {
+          const tKey = o.table?.tableNumber || 'Counter';
+          const existing = unpaidGroupsMap.get(tKey);
+          if (existing) {
+            existing.orders.push(o);
+            existing.subtotal += Number(o.subtotal);
+            existing.taxAmount += Number(o.taxAmount);
+            existing.serviceChargeAmount += Number(o.serviceChargeAmount || 0);
+            existing.totalAmount += Number(o.totalAmount);
+          } else {
+            unpaidGroupsMap.set(tKey, {
+              tableNumber: tKey,
+              orders: [o],
+              subtotal: Number(o.subtotal),
+              taxAmount: Number(o.taxAmount),
+              serviceChargeAmount: Number(o.serviceChargeAmount || 0),
+              totalAmount: Number(o.totalAmount),
+            });
+          }
+        }
+        const unpaidGroups = Array.from(unpaidGroupsMap.values());
+        const activeGroup = selectedUnpaidTable
+          ? unpaidGroups.find((g) => g.tableNumber === selectedUnpaidTable) || null
+          : null;
+        const activeOrders: FoodOrderDto[] = activeGroup
+          ? activeGroup.orders
+          : selectedBillOrder
+            ? [selectedBillOrder]
+            : [];
+
+        const mergedItemsMap = new Map<
+          string,
+          { itemName: string; quantity: number; totalPrice: number }
+        >();
+        for (const ord of activeOrders) {
+          for (const it of ord.items) {
+            const prev = mergedItemsMap.get(it.itemName);
+            if (prev) {
+              prev.quantity += it.quantity;
+              prev.totalPrice += Number(it.totalPrice);
+            } else {
+              mergedItemsMap.set(it.itemName, {
+                itemName: it.itemName,
+                quantity: it.quantity,
+                totalPrice: Number(it.totalPrice),
+              });
+            }
+          }
+        }
+        const mergedItems = Array.from(mergedItemsMap.values());
+        const isGroupPaid =
+          activeOrders.length > 0 && activeOrders.every((o) => o.paymentStatus === 'PAID');
+        const activeTableLabel = activeGroup
+          ? activeGroup.tableNumber
+          : selectedBillOrder?.table?.tableNumber || 'Counter';
+        const activeSubtotal = activeOrders.reduce((s, o) => s + Number(o.subtotal), 0);
+        const activeTax = activeOrders.reduce((s, o) => s + Number(o.taxAmount), 0);
+        const activeSvc = activeOrders.reduce((s, o) => s + Number(o.serviceChargeAmount || 0), 0);
+        const activeTotal = activeOrders.reduce((s, o) => s + Number(o.totalAmount), 0);
+
+        return (
         <section className="space-y-4">
           <div className="rounded-xl bg-dark-surface border border-dark-outline-variant px-4 py-3 text-xs text-dark-on-surface-variant print:hidden">
-            <strong className="text-dark-secondary">Restaurant Tables Only:</strong> Room orders
-            (such as ROOM 304) are automatically billed on the guest&apos;s Reception Folio and do
-            not need Kitchen billing.
+            <strong className="text-dark-secondary">Merged Table Billing:</strong> All unpaid orders
+            for the same table are automatically combined into one bill. Room orders (e.g., ROOM 304)
+            settle on the Reception Folio.
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start print:block">
-            {/* Left 6 Cols: Clickable Table Bills List */}
-            <div className="lg:col-span-6 space-y-2.5 print:hidden">
+            {/* Left 6 Cols: Merged Unpaid Tables + Settled Bills */}
+            <div className="lg:col-span-6 space-y-3 print:hidden">
               <h2 className="font-headline text-base font-semibold">
-                Table Orders ({restaurantBills.length})
+                Unpaid Tables ({unpaidGroups.length}) · Settled ({paidOrders.length})
               </h2>
 
               {restaurantBills.length === 0 ? (
                 <div className="rounded-2xl bg-dark-surface border border-dark-outline-variant p-8 text-center text-sm text-dark-on-surface-variant">
-                  No restaurant table orders to bill yet. Confirm a Table QR order or create a
-                  Direct Order in Waiter Service.
+                  No restaurant table orders to bill yet. Create a Direct Order in Waiter Service.
                 </div>
               ) : (
-                <div className="space-y-2 max-h-[520px] overflow-y-auto pr-1">
-                  {restaurantBills.map((b) => {
-                    const isSelected = selectedBillOrder?.id === b.id;
-                    const isPaid = b.paymentStatus === 'PAID';
+                <div className="space-y-2 max-h-[540px] overflow-y-auto pr-1">
+                  {unpaidGroups.map((grp) => {
+                    const isSelected = activeGroup?.tableNumber === grp.tableNumber;
+                    const itemMap = new Map<string, number>();
+                    grp.orders.forEach((o) =>
+                      o.items.forEach((i) =>
+                        itemMap.set(i.itemName, (itemMap.get(i.itemName) || 0) + i.quantity),
+                      ),
+                    );
+                    const summaryText = Array.from(itemMap.entries())
+                      .map(([name, qty]) => `${qty}× ${name}`)
+                      .join(', ');
+
                     return (
                       <button
-                        key={b.id}
+                        key={`grp-${grp.tableNumber}`}
                         type="button"
-                        onClick={() => setSelectedBillOrder(b)}
+                        onClick={() => {
+                          setSelectedUnpaidTable(grp.tableNumber);
+                          setSelectedBillOrder(grp.orders[0]);
+                        }}
                         className={`w-full text-left rounded-2xl border p-4 transition-colors flex items-center justify-between gap-3 ${
                           isSelected
                             ? 'bg-dark-surface-container border-dark-primary'
@@ -531,31 +672,64 @@ export default function KitchenDisplayAndBillingPage() {
                         }`}
                       >
                         <div className="space-y-1">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <span className="px-2.5 py-0.5 rounded-full bg-muted-copper text-white font-mono text-xs font-semibold">
+                              TABLE {grp.tableNumber}
+                            </span>
+                            <span className="font-mono text-xs text-dark-primary font-semibold">
+                              {grp.orders.length} {grp.orders.length === 1 ? 'Order' : 'Orders'} Merged
+                            </span>
+                          </div>
+                          <p className="text-xs text-dark-on-surface-variant">{summaryText}</p>
+                        </div>
+
+                        <div className="text-right shrink-0 space-y-1">
+                          <div className="font-mono text-sm font-semibold text-dark-primary">
+                            ₹{grp.totalAmount.toFixed(2)}
+                          </div>
+                          <span className="inline-block px-2 py-0.5 rounded-full font-mono text-[10px] font-semibold bg-dark-secondary/20 text-dark-secondary">
+                            UNPAID
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+
+                  {paidOrders.map((b) => {
+                    const isSelected = !activeGroup && selectedBillOrder?.id === b.id;
+                    return (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedUnpaidTable(null);
+                          setSelectedBillOrder(b);
+                        }}
+                        className={`w-full text-left rounded-2xl border p-3.5 transition-colors flex items-center justify-between gap-3 opacity-80 ${
+                          isSelected
+                            ? 'bg-dark-surface-container border-dark-primary opacity-100'
+                            : 'bg-dark-surface border-dark-outline-variant hover:border-dark-primary/50'
+                        }`}
+                      >
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-2">
+                            <span className="px-2 py-0.5 rounded-full bg-dark-surface-container font-mono text-[11px] font-semibold">
                               TABLE {b.table?.tableNumber}
                             </span>
                             <span className="font-mono text-xs text-dark-on-surface">
                               {b.orderNumber}
                             </span>
                           </div>
-                          <p className="text-xs text-dark-on-surface-variant">
+                          <p className="text-[11px] text-dark-on-surface-variant">
                             {b.items.map((i) => `${i.quantity}× ${i.itemName}`).join(', ')}
                           </p>
                         </div>
-
                         <div className="text-right shrink-0 space-y-1">
-                          <div className="font-mono text-sm font-semibold text-dark-primary">
+                          <div className="font-mono text-xs font-semibold text-dark-primary">
                             ₹{Number(b.totalAmount).toFixed(2)}
                           </div>
-                          <span
-                            className={`inline-block px-2 py-0.5 rounded-full font-mono text-[10px] font-semibold ${
-                              isPaid
-                                ? 'bg-success/20 text-dark-primary'
-                                : 'bg-dark-secondary/20 text-dark-secondary'
-                            }`}
-                          >
-                            {b.paymentStatus}
+                          <span className="inline-block px-2 py-0.5 rounded-full font-mono text-[10px] font-semibold bg-success/20 text-dark-primary">
+                            PAID
                           </span>
                         </div>
                       </button>
@@ -567,9 +741,9 @@ export default function KitchenDisplayAndBillingPage() {
 
             {/* Right 6 Cols: Tiny 58mm/80mm Thermal Receipt + Payment Settlement */}
             <div className="lg:col-span-6 rounded-2xl bg-dark-surface border border-dark-outline-variant p-5 space-y-4 print:bg-white print:border-0 print:p-0">
-              {!selectedBillOrder ? (
+              {activeOrders.length === 0 ? (
                 <p className="text-sm text-dark-on-surface-variant text-center py-8 print:hidden">
-                  Select a table order on the left to view its 58mm/80mm receipt and settle payment.
+                  Select a table on the left to view its merged 58mm/80mm receipt and settle payment.
                 </p>
               ) : (
                 <div className="space-y-4">
@@ -578,50 +752,44 @@ export default function KitchenDisplayAndBillingPage() {
                     <div className="text-center border-b border-dashed border-slate-400 pb-2">
                       <div className="font-bold text-sm">GRAND HORIZON</div>
                       <div>KITCHEN COUNTER BILL</div>
-                      <div>
-                        {selectedBillOrder.orderNumber} · Table{' '}
-                        {selectedBillOrder.table?.tableNumber}
+                      <div>Table {activeTableLabel}</div>
+                      <div className="text-[10px] text-slate-600 break-words">
+                        {activeOrders.map((o) => o.orderNumber).join(', ')}
                       </div>
                     </div>
                     <div className="space-y-1 border-b border-dashed border-slate-400 pb-2">
-                      {selectedBillOrder.items.map((i) => (
-                        <div key={i.id} className="flex justify-between">
+                      {mergedItems.map((i) => (
+                        <div key={i.itemName} className="flex justify-between">
                           <span>
                             {i.quantity}x {i.itemName}
                           </span>
-                          <span>₹{Number(i.totalPrice).toFixed(2)}</span>
+                          <span>₹{i.totalPrice.toFixed(2)}</span>
                         </div>
                       ))}
                     </div>
                     {(() => {
-                      const rawSubtotal = Number(selectedBillOrder.subtotal);
-                      const existingDiscountMatch = (selectedBillOrder as any).guestNotes?.match(
-                        /\[Discount:\s*₹([\d.]+)(?:\s*\(([^)]+)\))?\]/i,
-                      );
-                      const savedDiscount = existingDiscountMatch
-                        ? Number(existingDiscountMatch[1])
-                        : 0;
+                      const rawSubtotal = activeSubtotal;
+                      const savedDiscount = activeOrders.reduce((s, o) => {
+                        const m = (o as any).guestNotes?.match(/\[Discount:\s*₹([\d.]+)/i);
+                        return s + (m ? Number(m[1]) : 0);
+                      }, 0);
                       const previewVal = Number(discountValue || 0);
                       const liveDiscount =
-                        selectedBillOrder.paymentStatus !== 'PAID' && previewVal > 0
+                        !isGroupPaid && previewVal > 0
                           ? discountType === 'PERCENT'
                             ? Math.min(rawSubtotal, (rawSubtotal * Math.min(100, previewVal)) / 100)
                             : Math.min(rawSubtotal, Math.max(0, previewVal))
                           : savedDiscount;
-                      const impliedGstPct =
-                        rawSubtotal > 0
-                          ? (Number(selectedBillOrder.taxAmount) / rawSubtotal) * 100
-                          : 5;
+                      const impliedGstPct = rawSubtotal > 0 ? (activeTax / rawSubtotal) * 100 : 5;
                       const discountedSub = Math.max(0, rawSubtotal - liveDiscount);
                       const liveTax =
-                        selectedBillOrder.paymentStatus !== 'PAID' && liveDiscount > 0
+                        !isGroupPaid && liveDiscount > 0
                           ? (discountedSub * impliedGstPct) / 100
-                          : Number(selectedBillOrder.taxAmount);
-                      const svc = Number(selectedBillOrder.serviceChargeAmount || 0);
+                          : activeTax;
                       const liveTotal =
-                        selectedBillOrder.paymentStatus !== 'PAID' && liveDiscount > 0
-                          ? discountedSub + liveTax + svc
-                          : Number(selectedBillOrder.totalAmount);
+                        !isGroupPaid && liveDiscount > 0
+                          ? discountedSub + liveTax + activeSvc
+                          : activeTotal;
 
                       return (
                         <div className="space-y-0.5 text-[11px]">
@@ -633,11 +801,7 @@ export default function KitchenDisplayAndBillingPage() {
                             <div className="flex justify-between text-emerald-700 font-semibold">
                               <span>
                                 Discount
-                                {existingDiscountMatch?.[2]
-                                  ? ` (${existingDiscountMatch[2]})`
-                                  : discountReason.trim()
-                                    ? ` (${discountReason.trim()})`
-                                    : ''}
+                                {discountReason.trim() ? ` (${discountReason.trim()})` : ''}
                               </span>
                               <span>-₹{liveDiscount.toFixed(2)}</span>
                             </div>
@@ -646,10 +810,10 @@ export default function KitchenDisplayAndBillingPage() {
                             <span>GST</span>
                             <span>₹{liveTax.toFixed(2)}</span>
                           </div>
-                          {svc > 0 && (
+                          {activeSvc > 0 && (
                             <div className="flex justify-between">
                               <span>Service Charge</span>
-                              <span>₹{svc.toFixed(2)}</span>
+                              <span>₹{activeSvc.toFixed(2)}</span>
                             </div>
                           )}
                           <div className="flex justify-between font-bold text-xs pt-1">
@@ -660,12 +824,12 @@ export default function KitchenDisplayAndBillingPage() {
                       );
                     })()}
                     <div className="text-center pt-2 border-t border-dashed border-slate-400 text-[10px]">
-                      Status: {selectedBillOrder.paymentStatus} ({selectedBillOrder.paymentMode})
+                      Status: {isGroupPaid ? `PAID (${activeOrders[0]?.paymentMode})` : 'UNPAID'}
                     </div>
                   </div>
 
                   {/* Discount Add-on (Before Settlement) */}
-                  {selectedBillOrder.paymentStatus !== 'PAID' && (
+                  {!isGroupPaid && (
                     <div className="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-3 space-y-2 print:hidden">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-semibold text-dark-primary">
@@ -700,11 +864,7 @@ export default function KitchenDisplayAndBillingPage() {
                         <input
                           type="number"
                           min="0"
-                          max={
-                            discountType === 'PERCENT'
-                              ? 100
-                              : Number(selectedBillOrder.subtotal)
-                          }
+                          max={discountType === 'PERCENT' ? 100 : activeSubtotal}
                           step="0.01"
                           placeholder={
                             discountType === 'PERCENT'
@@ -727,36 +887,38 @@ export default function KitchenDisplayAndBillingPage() {
                   )}
 
                   {/* Cash / UPI / Card / Online Settlement */}
+                  {!isGroupPaid && (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 print:hidden">
                     <button
                       type="button"
-                      onClick={() => settleCounterBill(selectedBillOrder.id, 'CASH')}
+                      onClick={() => settleMergedOrders(activeOrders, 'CASH')}
                       className="py-2 rounded-xl bg-dark-surface-container border border-dark-outline-variant text-xs font-semibold hover:border-dark-primary"
                     >
                       Enter Cash
                     </button>
                     <button
                       type="button"
-                      onClick={() => settleCounterBill(selectedBillOrder.id, 'UPI')}
+                      onClick={() => settleMergedOrders(activeOrders, 'UPI')}
                       className="py-2 rounded-xl bg-dark-surface-container border border-dark-outline-variant text-xs font-semibold hover:border-dark-primary"
                     >
                       UPI / QR
                     </button>
                     <button
                       type="button"
-                      onClick={() => settleCounterBill(selectedBillOrder.id, 'CARD')}
+                      onClick={() => settleMergedOrders(activeOrders, 'CARD')}
                       className="py-2 rounded-xl bg-dark-surface-container border border-dark-outline-variant text-xs font-semibold hover:border-dark-primary"
                     >
                       Card
                     </button>
                     <button
                       type="button"
-                      onClick={() => settleCounterBill(selectedBillOrder.id, 'ONLINE')}
+                      onClick={() => settleMergedOrders(activeOrders, 'ONLINE')}
                       className="py-2 rounded-xl bg-dark-surface-container border border-dark-outline-variant text-xs font-semibold hover:border-dark-primary"
                     >
                       Confirm Online
                     </button>
                   </div>
+                  )}
 
                   <button
                     type="button"
@@ -766,7 +928,8 @@ export default function KitchenDisplayAndBillingPage() {
                     Generate &amp; Print Tiny Thermal Bill (58mm/80mm)
                   </button>
 
-                  {selectedBillOrder.status !== 'READY' &&
+                  {selectedBillOrder &&
+                    selectedBillOrder.status !== 'READY' &&
                     selectedBillOrder.status !== 'DELIVERED' &&
                     (selectedBillOrder.cancellationRequests?.[0]?.status === 'PENDING' ? (
                       <div className="rounded-xl bg-amber/20 border border-amber/60 px-3 py-2 text-xs text-amber print:hidden">
@@ -800,7 +963,8 @@ export default function KitchenDisplayAndBillingPage() {
             </div>
           </div>
         </section>
-      )}
+        );
+      })()}
     </div>
   );
 }
