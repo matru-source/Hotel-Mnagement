@@ -553,6 +553,13 @@ export default function BookingsPage() {
     }
   }, [displayedAvailableRooms, selectedRoomId]);
 
+  useEffect(() => {
+    if (showCreate && selectedPropertyId && checkInDate && checkOutDate && checkOutDate > checkInDate) {
+      void handleSearchAvailability();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showCreate, checkInDate, checkOutDate]);
+
   if (!canManageBookings) {
     return (
       <div className="rounded-lg border border-red-200 bg-red-50 p-6 text-sm text-red-700">
@@ -1001,6 +1008,35 @@ export default function BookingsPage() {
                   </div>
                 </div>
               )}
+
+              {(() => {
+                const chosenRoom = displayedAvailableRooms.find((r) => r.id === selectedRoomId);
+                const nightsCount = Math.max(1, availability.nights || 1);
+                const roomRate = Number(chosenRoom?.roomType.baseRate || 0);
+                const roomTotal = roomRate * nightsCount;
+                const totalGuestsCount = Math.max(1, Number(adults || 1) + Number(children || 0));
+                const mealsTotal = mealOptions
+                  .filter((m) => selectedMeals.includes(m.period))
+                  .reduce(
+                    (s, m) => s + Number(m.pricePerPersonDay) * totalGuestsCount * nightsCount,
+                    0,
+                  );
+                return (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-slate-700">
+                      <span className="font-semibold">Reservation Summary:</span>{' '}
+                      {nightsCount} night(s) ({checkInDate} → {checkOutDate}) ·{' '}
+                      {adults} Adult(s){Number(children) > 0 ? `, ${children} Child(ren)` : ''}
+                      {chosenRoom ? ` · Room ${chosenRoom.roomNumber}` : ''}
+                    </div>
+                    <div className="font-mono font-bold text-slate-900">
+                      Room ₹{roomTotal.toFixed(2)}
+                      {mealsTotal > 0 ? ` + Meals ₹${mealsTotal.toFixed(2)}` : ''} = Total ₹
+                      {(roomTotal + mealsTotal).toFixed(2)}
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="flex justify-end gap-2">
                 <button

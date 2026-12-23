@@ -113,6 +113,19 @@ export default function HotelHomePage() {
   const [proceeding, setProceeding] = useState(false);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    const qIn = sp.get('checkIn');
+    const qOut = sp.get('checkOut');
+    const qGuests = sp.get('guests') || sp.get('adults');
+    const qRoom = sp.get('room');
+    if (qIn) setCheckIn(qIn);
+    if (qOut) setCheckOut(qOut);
+    if (qGuests && Number(qGuests) >= 1) setGuests(Number(qGuests));
+    if (qRoom) setSelectedRoomCode(qRoom);
+  }, []);
+
+  useEffect(() => {
     fetchPublicHotel()
       .then((d) => setHotelData(d))
       .catch(() => {});
@@ -571,6 +584,55 @@ export default function HotelHomePage() {
                 {nights} {nights === 1 ? 'Night' : 'Nights'}
               </span>
             </header>
+
+            <div className="grid grid-cols-2 gap-2 rounded-xl bg-light-surface-container-low border border-light-outline-variant p-3 text-xs">
+              <label className="flex flex-col gap-1">
+                <span className="font-mono uppercase text-[10px] text-light-on-surface-variant">
+                  Check-In
+                </span>
+                <input
+                  type="date"
+                  min={getLocalDateOffsetIso(0)}
+                  value={checkIn}
+                  onChange={(e) => {
+                    const nextIn = e.target.value;
+                    setCheckIn(nextIn);
+                    if (nextIn && checkOut <= nextIn) {
+                      setCheckOut(addDaysToIsoDate(nextIn, 1));
+                    }
+                  }}
+                  className="rounded-lg border border-light-outline-variant bg-light-surface px-2 py-1 text-xs"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-mono uppercase text-[10px] text-light-on-surface-variant">
+                  Check-Out
+                </span>
+                <input
+                  type="date"
+                  min={addDaysToIsoDate(checkIn, 1)}
+                  value={checkOut}
+                  onChange={(e) => setCheckOut(e.target.value)}
+                  className="rounded-lg border border-light-outline-variant bg-light-surface px-2 py-1 text-xs"
+                />
+              </label>
+              <label className="col-span-2 flex items-center justify-between gap-2 pt-1">
+                <span className="font-mono uppercase text-[10px] text-light-on-surface-variant">
+                  Guests (Adults)
+                </span>
+                <select
+                  value={guests}
+                  onChange={(e) => setGuests(Number(e.target.value))}
+                  className="rounded-lg border border-light-outline-variant bg-light-surface px-2.5 py-1 text-xs font-semibold"
+                >
+                  {[1, 2, 3, 4, 5, 6].map((n) => (
+                    <option key={n} value={n}>
+                      {n} {n === 1 ? 'Guest' : 'Guests'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
 
             <div className="flex flex-col gap-2.5 text-sm border-b border-light-outline-variant pb-4">
               <div className="flex justify-between">
