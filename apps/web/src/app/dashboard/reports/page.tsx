@@ -399,8 +399,14 @@ export default function AdminReportsPage() {
               ? Math.max(0, rev.summary.totalGstCollected - allFoodGst) / rev.summary.roomRevenue
               : 0;
 
+          const displayKitchenTableRev = fBills
+            .filter((b: any) => b.source !== 'ROOM_QR')
+            .reduce((s: number, b: any) => s + Number(b.totalAmount || 0), 0);
+          const displayRoomFoodRev = fBills
+            .filter((b: any) => b.source === 'ROOM_QR')
+            .reduce((s: number, b: any) => s + Number(b.totalAmount || 0), 0);
           const displayRestaurantRev = hasDateFilter
-            ? fBills.reduce((s: number, b: any) => s + Number(b.totalAmount || 0), 0)
+            ? displayKitchenTableRev + displayRoomFoodRev
             : Number(rev.summary.restaurantRevenue || 0);
           const displayRoomRev = hasDateFilter
             ? fBookings
@@ -447,7 +453,7 @@ export default function AdminReportsPage() {
 
           return (
           <div className="space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
               <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
                 <div className="text-xs uppercase text-light-on-surface-variant font-semibold">
                   Total Revenue
@@ -466,10 +472,18 @@ export default function AdminReportsPage() {
               </div>
               <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
                 <div className="text-xs uppercase text-light-on-surface-variant font-semibold">
-                  Restaurant &amp; Room Service
+                  Kitchen / Table Billing
                 </div>
                 <div className="font-mono text-2xl font-semibold mt-1">
-                  ₹{displayRestaurantRev.toFixed(2)}
+                  ₹{displayKitchenTableRev.toFixed(2)}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
+                <div className="text-xs uppercase text-light-on-surface-variant font-semibold">
+                  Room Food Orders
+                </div>
+                <div className="font-mono text-2xl font-semibold mt-1">
+                  ₹{displayRoomFoodRev.toFixed(2)}
                 </div>
               </div>
               <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4">
