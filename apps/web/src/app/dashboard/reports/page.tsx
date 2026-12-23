@@ -18,6 +18,20 @@ function toCsv(rows: Array<Record<string, unknown>>): string {
   ].join('\n');
 }
 
+function getLocalIsoDate(offsetDays = 0): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function getWeekStartIso(): string {
+  const d = new Date();
+  const day = d.getDay();
+  const diffToMon = day === 0 ? -6 : 1 - day;
+  d.setDate(d.getDate() + diffToMon);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export default function AdminReportsPage() {
   const { selectedPropertyId } = useAuth();
   const [tab, setTab] = useState<'revenue' | 'occupancy' | 'kitchen' | 'procurement'>('revenue');
@@ -48,8 +62,9 @@ export default function AdminReportsPage() {
   const [cancelStatus, setCancelStatus] = useState('ALL');
   const [cancelReqBy, setCancelReqBy] = useState<'ALL' | 'GUEST' | 'STAFF'>('ALL');
   const [selectedMonths, setSelectedMonths] = useState<string[]>([]);
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
+  const [quickPreset, setQuickPreset] = useState<'today' | 'yesterday' | 'week' | 'month' | 'all' | 'custom'>('today');
+  const [fromDate, setFromDate] = useState(() => getLocalIsoDate(0));
+  const [toDate, setToDate] = useState(() => getLocalIsoDate(0));
   const PAGE_SIZE = 10;
   const [rev, setRev] = useState<any>(null);
   const [occ, setOcc] = useState<any>(null);
@@ -281,6 +296,56 @@ export default function AdminReportsPage() {
 
         {/* Global Date & Multi-Month Filter Bar (Applies to All 4 Report Tabs) */}
         <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4 space-y-3 no-print">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wide text-light-on-surface-variant">
+              Quick Period:
+            </span>
+            {(
+              [
+                ['today', 'Today'],
+                ['yesterday', 'Yesterday'],
+                ['week', 'This Week'],
+                ['all', 'All Time'],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => {
+                  setQuickPreset(key);
+                  setSelectedMonths([]);
+                  if (key === 'today') {
+                    const t = getLocalIsoDate(0);
+                    setFromDate(t);
+                    setToDate(t);
+                  } else if (key === 'yesterday') {
+                    const y = getLocalIsoDate(-1);
+                    setFromDate(y);
+                    setToDate(y);
+                  } else if (key === 'week') {
+                    setFromDate(getWeekStartIso());
+                    setToDate(getLocalIsoDate(0));
+                  } else {
+                    setFromDate('');
+                    setToDate('');
+                  }
+                  setBillsPage(1);
+                  setRoomRevPage(1);
+                  setStaysPage(1);
+                  setCancelPage(1);
+                  setPoPage(1);
+                }}
+                className={`px-3.5 py-1 rounded-full text-xs font-semibold border transition-colors ${
+                  quickPreset === key
+                    ? 'bg-light-primary text-light-on-primary border-light-primary'
+                    : 'bg-light-surface-container-low border-light-outline-variant hover:border-light-primary'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-semibold uppercase tracking-wide text-light-on-surface-variant">
@@ -298,9 +363,15 @@ export default function AdminReportsPage() {
                     key={ym}
                     type="button"
                     onClick={() => {
-                      setSelectedMonths((prev) =>
-                        prev.includes(ym) ? prev.filter((m) => m !== ym) : [...prev, ym],
-                      );
+                      setFromDate('');
+                      setToDate('');
+                      setSelectedMonths((prev) => {
+                        const next = prev.includes(ym)
+                          ? prev.filter((m) => m !== ym)
+                          : [...prev, ym];
+                        setQuickPreset(next.length > 0 ? 'month' : 'all');
+                        return next;
+                      });
                       setBillsPage(1);
                       setRoomRevPage(1);
                       setStaysPage(1);
@@ -325,6 +396,8 @@ export default function AdminReportsPage() {
                   type="date"
                   value={fromDate}
                   onChange={(e) => {
+                    setQuickPreset('custom');
+                    setSelectedMonths([]);
                     setFromDate(e.target.value);
                     setBillsPage(1);
                     setRoomRevPage(1);
@@ -341,6 +414,8 @@ export default function AdminReportsPage() {
                   type="date"
                   value={toDate}
                   onChange={(e) => {
+                    setQuickPreset('custom');
+                    setSelectedMonths([]);
                     setToDate(e.target.value);
                     setBillsPage(1);
                     setRoomRevPage(1);
@@ -351,10 +426,11 @@ export default function AdminReportsPage() {
                   className="rounded-full border border-light-outline-variant bg-light-surface px-3 py-1 text-xs"
                 />
               </label>
-              {hasDateFilter && (
+              {hasDateFilter && quickPreset !== 'all' && (
                 <button
                   type="button"
                   onClick={() => {
+                    setQuickPreset('all');
                     setSelectedMonths([]);
                     setFromDate('');
                     setToDate('');
@@ -366,7 +442,7 @@ export default function AdminReportsPage() {
                   }}
                   className="px-3 py-1 rounded-full border border-red-200 bg-red-50 text-red-700 font-semibold hover:bg-red-100"
                 >
-                  Clear Filters
+                  Show All Time
                 </button>
               )}
             </div>
