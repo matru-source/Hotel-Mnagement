@@ -42,6 +42,9 @@ export default function KitchenDisplayAndBillingPage() {
   const [mainTab, setMainTab] = useState<'kds' | 'billing'>('kds');
   const [ticketFilter, setTicketFilter] = useState<'ALL' | 'ROOM' | 'TABLE'>('ALL');
   const [selectedBillOrder, setSelectedBillOrder] = useState<FoodOrderDto | null>(null);
+  const [discountType, setDiscountType] = useState<'AMOUNT' | 'PERCENT'>('PERCENT');
+  const [discountValue, setDiscountValue] = useState('');
+  const [discountReason, setDiscountReason] = useState('');
   const [cancelReason, setCancelReason] = useState('');
   const [cancelTicketId, setCancelTicketId] = useState<string | null>(null);
   const [ticketCancelReason, setTicketCancelReason] = useState('');
@@ -114,13 +117,28 @@ export default function KitchenDisplayAndBillingPage() {
     paymentMode: 'CASH' | 'ONLINE' | 'CARD' | 'UPI',
   ) {
     if (!selectedPropertyId) return;
+    const numericDiscount = Number(discountValue || 0);
     await runLocked(`bill-${orderId}`, async () => {
       try {
         const updated = await apiFetch<FoodOrderDto>(
           `/properties/${selectedPropertyId}/restaurant/orders/${orderId}/kitchen-bill`,
-          { method: 'POST', body: JSON.stringify({ paymentMode }) },
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              paymentMode,
+              ...(numericDiscount > 0
+                ? {
+                    discountType,
+                    discountValue: numericDiscount,
+                    discountReason: discountReason.trim() || undefined,
+                  }
+                : {}),
+            }),
+          },
         );
         setSelectedBillOrder(updated);
+        setDiscountValue('');
+        setDiscountReason('');
         setToast(`Bill settled via ${paymentMode}. Ready for thermal print.`);
         loadOrders();
       } catch (e) {
@@ -575,32 +593,138 @@ export default function KitchenDisplayAndBillingPage() {
                         </div>
                       ))}
                     </div>
-                    <div className="space-y-0.5 text-[11px]">
-                      <div className="flex justify-between">
-                        <span>Subtotal</span>
-                        <span>₹{Number(selectedBillOrder.subtotal).toFixed(2)}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span>GST</span>
-                        <span>₹{Number(selectedBillOrder.taxAmount).toFixed(2)}</span>
-                      </div>
-                      {Number(selectedBillOrder.serviceChargeAmount || 0) > 0 && (
-                        <div className="flex justify-between">
-                          <span>Service Charge</span>
-                          <span>
-                            ₹{Number(selectedBillOrder.serviceChargeAmount).toFixed(2)}
-                          </span>
+                    {(() => {
+                      const rawSubtotal = Number(selectedBillOrder.subtotal);
+                      const existingDiscountMatch = (selectedBillOrder as any).guestNotes?.match(
+                        /\[Discount:\s*₹([\d.]+)(?:\s*\(([^)]+)\))?\]/i,
+                      );
+                      const savedDiscount = existingDiscountMatch
+                        ? Number(existingDiscountMatch[1])
+                        : 0;
+                      const previewVal = Number(discountValue || 0);
+                      const liveDiscount =
+                        selectedBillOrder.paymentStatus !== 'PAID' && previewVal > 0
+                          ? discountType === 'PERCENT'
+                            ? Math.min(rawSubtotal, (rawSubtotal * Math.min(100, previewVal)) / 100)
+                            : Math.min(rawSubtotal, Math.max(0, previewVal))
+                          : savedDiscount;
+                      const impliedGstPct =
+                        rawSubtotal > 0
+                          ? (Number(selectedBillOrder.taxAmount) / rawSubtotal) * 100
+                          : 5;
+                      const discountedSub = Math.max(0, rawSubtotal - liveDiscount);
+                      const liveTax =
+                        selectedBillOrder.paymentStatus !== 'PAID' && liveDiscount > 0
+                          ? (discountedSub * impliedGstPct) / 100
+                          : Number(selectedBillOrder.taxAmount);
+                      const svc = Number(selectedBillOrder.serviceChargeAmount || 0);
+                      const liveTotal =
+                        selectedBillOrder.paymentStatus !== 'PAID' && liveDiscount > 0
+                          ? discountedSub + liveTax + svc
+                          : Number(selectedBillOrder.totalAmount);
+
+                      return (
+                        <div className="space-y-0.5 text-[11px]">
+                          <div className="flex justify-between">
+                            <span>Subtotal</span>
+                            <span>₹{rawSubtotal.toFixed(2)}</span>
+                          </div>
+                          {liveDiscount > 0 && (
+                            <div className="flex justify-between text-emerald-700 font-semibold">
+                              <span>
+                                Discount
+                                {existingDiscountMatch?.[2]
+                                  ? ` (${existingDiscountMatch[2]})`
+                                  : discountReason.trim()
+                                    ? ` (${discountReason.trim()})`
+                                    : ''}
+                              </span>
+                              <span>-₹{liveDiscount.toFixed(2)}</span>
+                            </div>
+                          )}
+                          <div className="flex justify-between">
+                            <span>GST</span>
+                            <span>₹{liveTax.toFixed(2)}</span>
+                          </div>
+                          {svc > 0 && (
+                            <div className="flex justify-between">
+                              <span>Service Charge</span>
+                              <span>₹{svc.toFixed(2)}</span>
+                            </div>
+                          )}
+                          <div className="flex justify-between font-bold text-xs pt-1">
+                            <span>TOTAL</span>
+                            <span>₹{liveTotal.toFixed(2)}</span>
+                          </div>
                         </div>
-                      )}
-                      <div className="flex justify-between font-bold text-xs pt-1">
-                        <span>TOTAL</span>
-                        <span>₹{Number(selectedBillOrder.totalAmount).toFixed(2)}</span>
-                      </div>
-                    </div>
+                      );
+                    })()}
                     <div className="text-center pt-2 border-t border-dashed border-slate-400 text-[10px]">
                       Status: {selectedBillOrder.paymentStatus} ({selectedBillOrder.paymentMode})
                     </div>
                   </div>
+
+                  {/* Discount Add-on (Before Settlement) */}
+                  {selectedBillOrder.paymentStatus !== 'PAID' && (
+                    <div className="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-3 space-y-2 print:hidden">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-dark-primary">
+                          Counter Discount (Optional)
+                        </span>
+                        <div className="inline-flex rounded-full bg-dark-surface border border-dark-outline-variant p-0.5 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => setDiscountType('PERCENT')}
+                            className={`px-2.5 py-0.5 rounded-full font-semibold ${
+                              discountType === 'PERCENT'
+                                ? 'bg-dark-primary text-dark-on-primary'
+                                : 'text-dark-on-surface-variant'
+                            }`}
+                          >
+                            % Off
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDiscountType('AMOUNT')}
+                            className={`px-2.5 py-0.5 rounded-full font-semibold ${
+                              discountType === 'AMOUNT'
+                                ? 'bg-dark-primary text-dark-on-primary'
+                                : 'text-dark-on-surface-variant'
+                            }`}
+                          >
+                            ₹ Flat
+                          </button>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          type="number"
+                          min="0"
+                          max={
+                            discountType === 'PERCENT'
+                              ? 100
+                              : Number(selectedBillOrder.subtotal)
+                          }
+                          step="0.01"
+                          placeholder={
+                            discountType === 'PERCENT'
+                              ? 'Discount % (e.g. 10)'
+                              : 'Discount ₹ (e.g. 50)'
+                          }
+                          value={discountValue}
+                          onChange={(e) => setDiscountValue(e.target.value)}
+                          className="rounded-lg bg-dark-surface border border-dark-outline-variant px-3 py-1.5 text-xs font-mono"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Reason (e.g. VIP, Courtesy)"
+                          value={discountReason}
+                          onChange={(e) => setDiscountReason(e.target.value)}
+                          className="rounded-lg bg-dark-surface border border-dark-outline-variant px-3 py-1.5 text-xs"
+                        />
+                      </div>
+                    </div>
+                  )}
 
                   {/* Cash / UPI / Card / Online Settlement */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 print:hidden">

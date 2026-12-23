@@ -103,6 +103,19 @@ export class KitchenCounterBillDto {
   @IsOptional()
   @IsString()
   paymentReference?: string;
+
+  @IsOptional()
+  @IsIn(['AMOUNT', 'PERCENT'])
+  discountType?: 'AMOUNT' | 'PERCENT';
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  discountValue?: number;
+
+  @IsOptional()
+  @IsString()
+  discountReason?: string;
 }
 
 export class FoodCancelRequestDto {

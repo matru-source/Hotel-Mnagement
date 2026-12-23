@@ -773,7 +773,13 @@ export class RestaurantService {
   async recordKitchenCounterPayment(
     propertyId: string,
     orderId: string,
-    dto: { paymentMode: 'CASH' | 'ONLINE' | 'CARD' | 'UPI'; paymentReference?: string },
+    dto: {
+      paymentMode: 'CASH' | 'ONLINE' | 'CARD' | 'UPI';
+      paymentReference?: string;
+      discountType?: 'AMOUNT' | 'PERCENT';
+      discountValue?: number;
+      discountReason?: string;
+    },
     user: JwtUserPayload,
   ) {
     const order = await this.prisma.foodOrder.findFirst({
@@ -782,12 +788,48 @@ export class RestaurantService {
     });
     if (!order) throw new NotFoundException('Order not found');
 
+    const rawSubtotal = Number(order.subtotal);
+    const rawVal = Number(dto.discountValue || 0);
+    let discountAmount = 0;
+    if (rawVal > 0) {
+      if (dto.discountType === 'PERCENT') {
+        const pct = Math.min(100, Math.max(0, rawVal));
+        discountAmount = Number(((rawSubtotal * pct) / 100).toFixed(2));
+      } else {
+        discountAmount = Math.min(rawSubtotal, Math.max(0, Number(rawVal.toFixed(2))));
+      }
+    }
+
+    const settings = await this.prisma.propertySettings.findUnique({ where: { propertyId } });
+    const foodGstPct = Number(settings?.foodGstPercent ?? 5);
+    const discountedSubtotal = Math.max(0, rawSubtotal - discountAmount);
+    const nextTax = Number(((discountedSubtotal * foodGstPct) / 100).toFixed(2));
+    const serviceCharge = Number(order.serviceChargeAmount || 0);
+    const nextTotal =
+      discountAmount > 0
+        ? Number((discountedSubtotal + nextTax + serviceCharge).toFixed(2))
+        : Number(order.totalAmount);
+
+    const discountNote =
+      discountAmount > 0
+        ? `[Discount: ₹${discountAmount.toFixed(2)}${dto.discountReason?.trim() ? ` (${dto.discountReason.trim()})` : ''}]`
+        : null;
+    const cleanedExistingNotes = (order.guestNotes || '').replace(/\[Discount:[^\]]+\]/gi, '').trim();
+    const nextGuestNotes = [cleanedExistingNotes, discountNote].filter(Boolean).join(' | ') || null;
+
     const updated = await this.prisma.foodOrder.update({
       where: { id: order.id },
       data: {
         paymentMode: dto.paymentMode as FoodOrderPaymentMode,
         paymentStatus: FoodOrderPaymentStatus.PAID,
         paymentReference: dto.paymentReference,
+        ...(discountAmount > 0
+          ? {
+              taxAmount: nextTax,
+              totalAmount: nextTotal,
+              guestNotes: nextGuestNotes,
+            }
+          : {}),
       },
       include: { items: true, table: true },
     });
@@ -799,7 +841,12 @@ export class RestaurantService {
       action: 'KITCHEN_COUNTER_BILL_SETTLED',
       entityType: 'FoodOrder',
       entityId: order.id,
-      metadata: { paymentMode: dto.paymentMode, amount: order.totalAmount.toString() },
+      metadata: {
+        paymentMode: dto.paymentMode,
+        amount: nextTotal.toFixed(2),
+        discountAmount: discountAmount.toFixed(2),
+        discountReason: dto.discountReason?.trim() || null,
+      },
     });
 
     return updated;
