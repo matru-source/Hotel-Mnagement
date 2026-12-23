@@ -21,8 +21,10 @@ export default function RoomSupervisorPage() {
   const [tab, setTab] = useState<'pending' | 'verified'>('pending');
   const [checklist, setChecklist] = useState<Record<string, Record<string, boolean>>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [roomSearch, setRoomSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'DIRTY' | 'CLEAN'>('ALL');
   const [toast, setToast] = useState<string | null>(null);
-  const { runLocked } = useActionLock();
+  const { runLocked, isBusy } = useActionLock();
 
   const loadRooms = useCallback(async () => {
     if (!selectedPropertyId) return;
@@ -80,6 +82,21 @@ export default function RoomSupervisorPage() {
 
   const pendingRooms = rooms.filter((r) => r.cleaningStatus !== 'INSPECTED');
   const verifiedRooms = rooms.filter((r) => r.cleaningStatus === 'INSPECTED');
+  const rq = roomSearch.trim().toLowerCase();
+  const filteredPendingRooms = pendingRooms.filter((r) => {
+    const mStatus = statusFilter === 'ALL' || r.cleaningStatus === statusFilter;
+    const mSearch =
+      !rq ||
+      r.roomNumber.toLowerCase().includes(rq) ||
+      (r.roomType?.name || '').toLowerCase().includes(rq);
+    return mStatus && mSearch;
+  });
+  const filteredVerifiedRooms = verifiedRooms.filter(
+    (r) =>
+      !rq ||
+      r.roomNumber.toLowerCase().includes(rq) ||
+      (r.roomType?.name || '').toLowerCase().includes(rq),
+  );
 
   return (
     <div className="max-w-7xl mx-auto space-y-6">
@@ -92,11 +109,11 @@ export default function RoomSupervisorPage() {
               HOUSEKEEPING QA · VERIFY CLEANED ROOMS BEFORE CHECK-IN
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 w-full sm:w-auto">
             <button
               type="button"
               onClick={() => setTab('pending')}
-              className={`px-4 py-1.5 rounded-full text-xs font-semibold ${
+              className={`flex-1 sm:flex-initial min-h-[42px] px-4 py-1.5 rounded-full text-xs font-semibold ${
                 tab === 'pending'
                   ? 'bg-light-primary text-light-on-primary'
                   : 'bg-light-surface border border-light-outline-variant'
@@ -107,7 +124,7 @@ export default function RoomSupervisorPage() {
             <button
               type="button"
               onClick={() => setTab('verified')}
-              className={`px-4 py-1.5 rounded-full text-xs font-semibold ${
+              className={`flex-1 sm:flex-initial min-h-[42px] px-4 py-1.5 rounded-full text-xs font-semibold ${
                 tab === 'verified'
                   ? 'bg-light-primary text-light-on-primary'
                   : 'bg-light-surface border border-light-outline-variant'
@@ -118,6 +135,35 @@ export default function RoomSupervisorPage() {
           </div>
         </header>
 
+        {/* Mobile-Friendly Search & Filter Bar */}
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="search"
+            placeholder="Search room # (e.g. 103)..."
+            value={roomSearch}
+            onChange={(e) => setRoomSearch(e.target.value)}
+            className="flex-1 min-w-[180px] min-h-[44px] rounded-full border border-light-outline-variant bg-light-surface px-4 py-2 text-sm focus:outline-none focus:border-light-primary"
+          />
+          {tab === 'pending' && (
+            <div className="flex gap-1.5">
+              {(['ALL', 'DIRTY', 'CLEAN'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className={`min-h-[42px] px-3.5 rounded-full text-xs font-semibold border ${
+                    statusFilter === st
+                      ? 'bg-light-primary text-light-on-primary border-light-primary'
+                      : 'bg-light-surface border-light-outline-variant'
+                  }`}
+                >
+                  {st === 'ALL' ? 'All' : st}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
         {toast && (
           <div className="rounded-xl bg-success text-white px-4 py-3 text-sm flex items-center gap-2">
             <span className="material-symbols-outlined text-base">verified</span>
@@ -126,13 +172,15 @@ export default function RoomSupervisorPage() {
         )}
 
         {tab === 'pending' ? (
-          pendingRooms.length === 0 ? (
+          filteredPendingRooms.length === 0 ? (
             <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-8 text-center text-sm text-light-on-surface-variant">
-              All 18 rooms are verified and ready!
+              {pendingRooms.length === 0
+                ? 'All rooms are verified and ready!'
+                : 'No rooms match your filter.'}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {pendingRooms.map((room) => {
+              {filteredPendingRooms.map((room) => {
                 const checks = getRoomChecks(room.id);
                 return (
                   <article
@@ -162,13 +210,17 @@ export default function RoomSupervisorPage() {
                       ].map(([key, label]) => (
                         <label
                           key={key}
-                          className="flex items-center gap-2.5 rounded-xl bg-light-surface-container-low border border-light-outline-variant px-3 py-2.5 cursor-pointer text-sm"
+                          className={`flex items-center gap-3 rounded-xl border px-3.5 py-3 min-h-[48px] cursor-pointer text-sm transition-colors ${
+                            checks[key]
+                              ? 'bg-light-primary/5 border-light-primary/40'
+                              : 'bg-light-surface-container-low border-light-outline-variant'
+                          }`}
                         >
                           <input
                             type="checkbox"
                             checked={Boolean(checks[key])}
                             onChange={() => toggleCheck(room.id, key)}
-                            className="rounded text-light-primary focus:ring-light-primary"
+                            className="h-5 w-5 rounded text-light-primary focus:ring-light-primary"
                           />
                           <span>{label}</span>
                         </label>
@@ -187,10 +239,11 @@ export default function RoomSupervisorPage() {
 
                     <button
                       type="button"
+                      disabled={isBusy(`verify-${room.id}`)}
                       onClick={() => markVerified(room.id, room.roomNumber)}
-                      className="w-full py-3 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold hover:bg-deep-forest/90"
+                      className="w-full min-h-[48px] py-3 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold hover:bg-deep-forest/90 disabled:opacity-45 active:scale-95"
                     >
-                      Mark Room Verified &amp; Ready
+                      {isBusy(`verify-${room.id}`) ? 'Verifying...' : 'Mark Room Verified & Ready'}
                     </button>
                   </article>
                 );
@@ -199,7 +252,7 @@ export default function RoomSupervisorPage() {
           )
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {verifiedRooms.map((room) => (
+            {filteredVerifiedRooms.map((room) => (
               <div
                 key={room.id}
                 className="rounded-xl bg-light-surface border border-light-outline-variant p-4 flex items-center justify-between"

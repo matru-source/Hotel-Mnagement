@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/auth-context';
@@ -43,6 +43,7 @@ export default function WaiterPage() {
   const [menu, setMenu] = useState<MenuItemDto[]>([]);
   const [selectedTableId, setSelectedTableId] = useState<string>('');
   const [directQty, setDirectQty] = useState<Record<string, number>>({});
+  const [dishSearch, setDishSearch] = useState('');
   const [toast, setToast] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const { runLocked, isBusy } = useActionLock();
@@ -203,21 +204,39 @@ export default function WaiterPage() {
           <div className="rounded-xl bg-success text-white px-4 py-2.5 text-sm">{toast}</div>
         )}
 
-        {tab === 'direct' && (
-          <div className="space-y-4">
+        {tab === 'direct' && (() => {
+          const dq = dishSearch.trim().toLowerCase();
+          const filteredMenu = menu.filter((m) => !dq || m.name.toLowerCase().includes(dq));
+          const selectedEntries = Object.entries(directQty).filter(([, q]) => q > 0);
+          const totalItems = selectedEntries.reduce((s, [, q]) => s + q, 0);
+          const totalPrice = selectedEntries.reduce((s, [id, q]) => {
+            const dish = menu.find((m) => m.id === id);
+            return s + (dish ? Number(dish.price) * q : 0);
+          }, 0);
+          const activeTableObj = tables.find((t) => t.id === selectedTableId);
+
+          return (
+          <div className="space-y-4 pb-24 md:pb-0">
             <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-4 space-y-2.5">
-              <span className="text-xs font-semibold uppercase text-light-on-surface-variant">
-                Select Table
-              </span>
-              <div className="grid grid-cols-4 gap-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase text-light-on-surface-variant">
+                  Select Table
+                </span>
+                {activeTableObj && (
+                  <span className="text-xs font-mono font-semibold text-light-primary">
+                    Table {activeTableObj.tableNumber}
+                  </span>
+                )}
+              </div>
+              <div className="flex gap-2 overflow-x-auto pb-1 sm:grid sm:grid-cols-6 sm:overflow-visible">
                 {tables.map((t) => (
                   <button
                     key={t.id}
                     type="button"
                     onClick={() => setSelectedTableId(t.id)}
-                    className={`py-2 rounded-lg font-mono text-xs font-semibold ${
+                    className={`shrink-0 min-w-[64px] min-h-[44px] px-3 py-2 rounded-xl font-mono text-xs font-semibold transition-colors ${
                       selectedTableId === t.id
-                        ? 'bg-light-primary text-light-on-primary'
+                        ? 'bg-light-primary text-light-on-primary shadow-sm'
                         : 'bg-light-surface-container-low border border-light-outline-variant'
                     }`}
                   >
@@ -227,42 +246,124 @@ export default function WaiterPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              {menu.map((item) => {
+            <div className="flex items-center gap-2">
+              <input
+                type="search"
+                placeholder="Search dish name..."
+                value={dishSearch}
+                onChange={(e) => setDishSearch(e.target.value)}
+                className="w-full min-h-[44px] rounded-full border border-light-outline-variant bg-light-surface px-4 py-2 text-sm focus:outline-none focus:border-light-primary"
+              />
+              {totalItems > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setDirectQty({})}
+                  className="shrink-0 min-h-[44px] px-4 rounded-full border border-red-200 bg-red-50 text-red-700 text-xs font-semibold"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {filteredMenu.map((item) => {
                 const count = directQty[item.id] || 0;
                 return (
-                  <button
+                  <div
                     key={item.id}
-                    type="button"
-                    onClick={() =>
-                      setDirectQty((prev) => ({ ...prev, [item.id]: (prev[item.id] || 0) + 1 }))
-                    }
-                    className="rounded-xl bg-light-surface border border-light-outline-variant p-3 text-left flex flex-col justify-between gap-2 hover:border-light-primary"
+                    className={`rounded-2xl bg-light-surface border p-3.5 flex items-center justify-between gap-3 transition-colors ${
+                      count > 0
+                        ? 'border-light-primary bg-light-primary/5'
+                        : 'border-light-outline-variant'
+                    }`}
                   >
-                    <span className="font-headline text-sm font-semibold">{item.name}</span>
-                    <div className="flex items-center justify-between w-full">
-                      <span className="font-mono text-xs text-light-primary">
-                        â‚¹{Number(item.price).toFixed(0)}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full bg-light-surface-container font-mono text-xs">
-                        {count}
-                      </span>
+                    <div className="min-w-0">
+                      <div className="font-headline text-sm font-semibold truncate">
+                        {item.name}
+                      </div>
+                      <div className="font-mono text-xs font-semibold text-light-primary mt-0.5">
+                        ₹{Number(item.price).toFixed(0)}
+                      </div>
                     </div>
-                  </button>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {count > 0 ? (
+                        <>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${item.name}`}
+                            onClick={() =>
+                              setDirectQty((prev) => ({
+                                ...prev,
+                                [item.id]: Math.max(0, (prev[item.id] || 0) - 1),
+                              }))
+                            }
+                            className="w-10 h-10 rounded-full border border-light-outline-variant bg-light-surface text-base font-bold flex items-center justify-center active:scale-95"
+                          >
+                            −
+                          </button>
+                          <span className="w-7 text-center font-mono text-sm font-bold">
+                            {count}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Add ${item.name}`}
+                            onClick={() =>
+                              setDirectQty((prev) => ({
+                                ...prev,
+                                [item.id]: (prev[item.id] || 0) + 1,
+                              }))
+                            }
+                            className="w-10 h-10 rounded-full bg-light-primary text-light-on-primary text-base font-bold flex items-center justify-center active:scale-95"
+                          >
+                            +
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDirectQty((prev) => ({
+                              ...prev,
+                              [item.id]: 1,
+                            }))
+                          }
+                          className="min-h-[42px] px-4 rounded-full border border-light-outline-variant bg-light-surface-container-low text-xs font-semibold hover:border-light-primary active:scale-95"
+                        >
+                          + Add
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 );
               })}
             </div>
 
-            <button
-              type="button"
-              disabled={Object.values(directQty).every((q) => q === 0)}
-              onClick={sendDirectOrder}
-              className="w-full py-3.5 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              Send Directly to Kitchen
-            </button>
+            {/* Sticky Mobile Bottom Cart Bar */}
+            <div className="fixed bottom-0 inset-x-0 z-30 border-t border-light-outline-variant bg-light-surface/95 backdrop-blur-md p-3 shadow-lg md:static md:rounded-2xl md:border md:p-4 md:shadow-none">
+              <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
+                <div className="text-xs">
+                  <div className="font-semibold text-light-on-surface">
+                    Table {activeTableObj?.tableNumber || '—'} · {totalItems}{' '}
+                    {totalItems === 1 ? 'item' : 'items'}
+                  </div>
+                  <div className="font-mono text-sm font-bold text-light-primary">
+                    ₹{totalPrice.toFixed(2)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={totalItems === 0 || isBusy('send-direct')}
+                  onClick={sendDirectOrder}
+                  className="min-h-[46px] px-6 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold transition-opacity disabled:opacity-40 disabled:cursor-not-allowed active:scale-95"
+                >
+                  {isBusy('send-direct') ? 'Sending...' : 'Send to Kitchen'}
+                </button>
+              </div>
+            </div>
           </div>
-        )}
+          );
+        })()}
 
         {tab === 'ready' && (
           <div className="space-y-3">
@@ -271,29 +372,36 @@ export default function WaiterPage() {
                 No orders currently waiting for pickup.
               </div>
             ) : (
-              readyOrders.map((order) => (
-                <div
-                  key={order.id}
-                  className="rounded-xl bg-light-surface border border-light-outline-variant p-4 flex items-center justify-between"
-                >
-                  <div>
-                    <span className="font-headline font-semibold">
-                      Table {order.table?.tableNumber || 'Room'} Â· {order.orderNumber}
-                    </span>
-                    <p className="text-xs text-light-on-surface-variant">
-                      {order.items.map((i) => `${i.quantity}Ã— ${i.itemName}`).join(', ')}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={isBusy(`serve-${order.id}`)}
-                    onClick={() => markDelivered(order.id)}
-                    className="px-4 py-2 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed"
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {readyOrders.map((order) => (
+                  <div
+                    key={order.id}
+                    className="rounded-2xl bg-light-surface border border-light-outline-variant p-4 flex flex-col justify-between gap-3"
                   >
-                    {isBusy(`serve-${order.id}`) ? 'Updating...' : 'Mark Served'}
-                  </button>
-                </div>
-              ))
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-headline text-base font-semibold">
+                          Table {order.table?.tableNumber || 'Room'}
+                        </span>
+                        <span className="font-mono text-xs text-light-on-surface-variant">
+                          {order.orderNumber}
+                        </span>
+                      </div>
+                      <p className="text-xs text-light-on-surface-variant mt-1">
+                        {order.items.map((i) => `${i.quantity}× ${i.itemName}`).join(', ')}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isBusy(`serve-${order.id}`)}
+                      onClick={() => markDelivered(order.id)}
+                      className="w-full min-h-[44px] px-4 py-2.5 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed active:scale-95"
+                    >
+                      {isBusy(`serve-${order.id}`) ? 'Updating...' : 'Mark Served'}
+                    </button>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
         )}
