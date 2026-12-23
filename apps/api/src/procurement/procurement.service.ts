@@ -333,11 +333,78 @@ export class ProcurementService {
     return updated;
   }
 
+  async verifyInventoryStock(
+    propertyId: string,
+    itemId: string,
+    verifiedQty: number,
+    reason: string | undefined,
+    user: JwtUserPayload,
+  ) {
+    const qty = Number(verifiedQty);
+    if (!Number.isFinite(qty) || qty < 0) {
+      throw new BadRequestException('Verified quantity must be 0 or greater');
+    }
+
+    const perms = new Set(user.permissions || []);
+    const isAdminOrProcurement =
+      perms.has('PROCUREMENT_PO_MANAGE') ||
+      perms.has('PROCUREMENT_OVERSIGHT') ||
+      user.roles?.includes('SUPER_ADMIN') ||
+      user.roles?.includes('MASTER_MANAGER');
+    if (!isAdminOrProcurement) {
+      throw new BadRequestException('Only Procurement or Admin can record stock verification.');
+    }
+
+    const item = await this.prisma.inventoryItem.findFirst({
+      where: { id: itemId, propertyId },
+    });
+    if (!item) {
+      throw new NotFoundException('Inventory item not found');
+    }
+
+    const previousStock = Number(item.currentStock);
+    const newStock = Number(qty.toFixed(2));
+    const wastage = Number((previousStock - newStock).toFixed(2));
+    const cleanReason =
+      (reason || '').trim() ||
+      (wastage > 0 ? 'Physical Stock Audit (Wastage)' : 'Physical Stock Audit');
+
+    const updated = await this.prisma.inventoryItem.update({
+      where: { id: item.id },
+      data: { currentStock: newStock },
+    });
+
+    await this.audit.log({
+      organizationId: item.organizationId,
+      propertyId,
+      actorUserId: user.sub,
+      action: 'INVENTORY_VERIFICATION_RECORDED',
+      entityType: 'InventoryItem',
+      entityId: item.id,
+      metadata: {
+        itemName: item.name,
+        sku: item.sku,
+        category: item.category,
+        quantity: Math.abs(wastage),
+        wastage,
+        verifiedQty: newStock,
+        unit: item.unit,
+        reason: cleanReason,
+        previousStock,
+        newStock,
+      },
+    });
+
+    return updated;
+  }
+
   async listUsageLogs(propertyId: string) {
     const logs = await this.prisma.auditLog.findMany({
       where: {
         propertyId,
-        action: 'INVENTORY_USAGE_RECORDED',
+        action: {
+          in: ['INVENTORY_USAGE_RECORDED', 'INVENTORY_VERIFICATION_RECORDED'],
+        },
       },
       orderBy: { createdAt: 'desc' },
       take: 100,

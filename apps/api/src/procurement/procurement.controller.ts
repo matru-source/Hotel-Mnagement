@@ -106,6 +106,23 @@ export class ProcurementController {
     );
   }
 
+  @Post('inventory/:itemId/verify')
+  @RequirePermissions(PERMISSION_CODES.PROPERTY_VIEW)
+  verifyStock(
+    @Param('propertyId') propertyId: string,
+    @Param('itemId') itemId: string,
+    @Body() body: { verifiedQty: number; reason?: string },
+    @CurrentUser() user: JwtUserPayload,
+  ) {
+    return this.procurementService.verifyInventoryStock(
+      propertyId,
+      itemId,
+      body.verifiedQty,
+      body.reason,
+      user,
+    );
+  }
+
   @Get('usage-logs')
   @RequirePermissions(PERMISSION_CODES.PROPERTY_VIEW)
   listUsageLogs(@Param('propertyId') propertyId: string) {

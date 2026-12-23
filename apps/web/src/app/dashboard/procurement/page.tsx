@@ -65,6 +65,9 @@ export default function ProcurementPage() {
   const [usageModalItem, setUsageModalItem] = useState<InventoryDto | null>(null);
   const [usageQty, setUsageQty] = useState('1');
   const [usageReason, setUsageReason] = useState('');
+  const [verifyModalItem, setVerifyModalItem] = useState<InventoryDto | null>(null);
+  const [verifiedQty, setVerifiedQty] = useState('');
+  const [verifyReason, setVerifyReason] = useState('Physical Stock Audit');
   const [category, setCategory] = useState<'ALL' | 'KITCHEN' | 'ROOMS'>('ALL');
   const [inventory, setInventory] = useState<InventoryDto[]>([]);
   const [suppliers, setSuppliers] = useState<SupplierDto[]>([]);
@@ -315,7 +318,7 @@ export default function ProcurementPage() {
                 : 'bg-light-surface border border-light-outline-variant hover:border-light-primary'
             }`}
           >
-            Usage History Log ({usageLogs.length})
+            Usage &amp; Verification Log ({usageLogs.length})
           </button>
         </div>
 
@@ -865,20 +868,35 @@ export default function ProcurementPage() {
                             </span>
                           </td>
                           <td className="py-2.5 text-right">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setUsageModalItem(item);
-                                setUsageQty('1');
-                                setUsageReason(
-                                  item.category === 'KITCHEN' ? 'Kitchen Prep' : 'Room Cleaning',
-                                );
-                                setError(null);
-                              }}
-                              className="px-3 py-1 rounded-full border border-light-outline-variant bg-light-surface text-xs font-semibold hover:border-light-primary"
-                            >
-                              - Record Usage
-                            </button>
+                            {canManageProcurement ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setVerifyModalItem(item);
+                                  setVerifiedQty(String(item.currentStock));
+                                  setVerifyReason('Physical Stock Audit');
+                                  setError(null);
+                                }}
+                                className="px-3 py-1 rounded-full border border-light-primary bg-light-primary/5 text-light-primary text-xs font-semibold hover:bg-light-primary hover:text-light-on-primary transition-colors"
+                              >
+                                Record Verification
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setUsageModalItem(item);
+                                  setUsageQty('1');
+                                  setUsageReason(
+                                    item.category === 'KITCHEN' ? 'Kitchen Prep' : 'Room Cleaning',
+                                  );
+                                  setError(null);
+                                }}
+                                className="px-3 py-1 rounded-full border border-light-outline-variant bg-light-surface text-xs font-semibold hover:border-light-primary"
+                              >
+                                - Record Usage
+                              </button>
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -919,10 +937,10 @@ export default function ProcurementPage() {
         {activeTab === 'usage' && (
           <section className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-4">
             <h2 className="font-headline text-lg font-semibold">
-              Inventory Usage History Log ({usageLogs.length})
+              Usage &amp; Stock Verification Log ({usageLogs.length})
             </h2>
             {usageLogs.length === 0 ? (
-              <p className="text-sm text-light-tertiary py-4">No usage recorded yet.</p>
+              <p className="text-sm text-light-tertiary py-4">No usage or verifications recorded yet.</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
@@ -930,7 +948,7 @@ export default function ProcurementPage() {
                     <tr>
                       <th className="py-2 pr-4">Date &amp; Time</th>
                       <th className="py-2 pr-4">Item &amp; SKU</th>
-                      <th className="py-2 pr-4">Used</th>
+                      <th className="py-2 pr-4">Type &amp; Wastage / Used</th>
                       <th className="py-2 pr-4">Stock Change</th>
                       <th className="py-2 pr-4">Reason</th>
                       <th className="py-2">Recorded By</th>
@@ -939,6 +957,8 @@ export default function ProcurementPage() {
                   <tbody className="divide-y divide-light-outline-variant text-xs">
                     {usageLogs.map((log: any) => {
                       const m = log.metadata || {};
+                      const isVerify = log.action === 'INVENTORY_VERIFICATION_RECORDED';
+                      const wastageVal = Number(m.wastage ?? m.quantity ?? 0);
                       return (
                         <tr key={log.id}>
                           <td className="py-2.5 pr-4 font-mono text-light-tertiary">
@@ -948,8 +968,24 @@ export default function ProcurementPage() {
                             <div className="font-semibold">{m.itemName || 'Item'}</div>
                             <div className="font-mono text-light-tertiary">{m.sku || ''}</div>
                           </td>
-                          <td className="py-2.5 pr-4 font-mono font-semibold text-red-700">
-                            -{m.quantity} {m.unit}
+                          <td className="py-2.5 pr-4 font-mono font-semibold">
+                            {isVerify ? (
+                              wastageVal > 0 ? (
+                                <span className="text-red-700">
+                                  Wastage: -{wastageVal} {m.unit}
+                                </span>
+                              ) : wastageVal < 0 ? (
+                                <span className="text-emerald-700">
+                                  Surplus: +{Math.abs(wastageVal)} {m.unit}
+                                </span>
+                              ) : (
+                                <span className="text-slate-600">Verified (0 diff)</span>
+                              )
+                            ) : (
+                              <span className="text-red-700">
+                                Used: -{m.quantity} {m.unit}
+                              </span>
+                            )}
                           </td>
                           <td className="py-2.5 pr-4 font-mono text-light-tertiary">
                             {m.previousStock} → {m.newStock} {m.unit}
@@ -1105,6 +1141,160 @@ export default function ProcurementPage() {
             </form>
           </div>
         )}
+        {verifyModalItem && (() => {
+          const sysStock = Number(verifyModalItem.currentStock);
+          const physQty = Number(verifiedQty === '' ? sysStock : verifiedQty);
+          const wastage = Number.isFinite(physQty) ? Number((sysStock - physQty).toFixed(2)) : 0;
+          return (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]">
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!selectedPropertyId) return;
+                  if (!Number.isFinite(physQty) || physQty < 0) {
+                    setError('Please enter a valid physical count (0 or more).');
+                    return;
+                  }
+                  await runLocked('verify-stock', async () => {
+                    setError(null);
+                    try {
+                      await apiFetch(
+                        `/properties/${selectedPropertyId}/procurement/inventory/${verifyModalItem.id}/verify`,
+                        {
+                          method: 'POST',
+                          body: JSON.stringify({
+                            verifiedQty: physQty,
+                            reason: verifyReason.trim() || undefined,
+                          }),
+                        },
+                      );
+                      setToast(
+                        wastage > 0
+                          ? `Verified ${verifyModalItem.name}: ${physQty} ${verifyModalItem.unit} (${wastage} ${verifyModalItem.unit} wastage deducted).`
+                          : `Verified ${verifyModalItem.name}: ${physQty} ${verifyModalItem.unit}.`,
+                      );
+                      setVerifyModalItem(null);
+                      await loadData(true);
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Failed to record verification');
+                    }
+                  });
+                }}
+                className="w-full max-w-md rounded-2xl bg-light-surface border border-light-outline-variant p-6 shadow-xl space-y-4"
+              >
+                <div className="flex items-start justify-between gap-2 border-b border-light-outline-variant pb-3">
+                  <div>
+                    <h3 className="font-headline text-lg font-semibold">
+                      Record Stock Verification
+                    </h3>
+                    <p className="text-xs text-light-on-surface-variant">
+                      {verifyModalItem.name} ({verifyModalItem.sku})
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setVerifyModalItem(null)}
+                    className="text-xs text-light-tertiary hover:text-light-on-surface"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant p-3 text-xs">
+                  <div>
+                    <span className="text-light-on-surface-variant block">Current System Stock</span>
+                    <span className="font-mono text-base font-bold text-light-primary">
+                      {sysStock} {verifyModalItem.unit}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-light-on-surface-variant block">
+                      {wastage > 0 ? 'Wastage (Deducted)' : wastage < 0 ? 'Surplus (Added)' : 'Wastage / Diff'}
+                    </span>
+                    <span
+                      className={`font-mono text-base font-bold ${
+                        wastage > 0
+                          ? 'text-red-600'
+                          : wastage < 0
+                            ? 'text-emerald-700'
+                            : 'text-slate-600'
+                      }`}
+                    >
+                      {wastage > 0
+                        ? `-${wastage} ${verifyModalItem.unit}`
+                        : wastage < 0
+                          ? `+${Math.abs(wastage)} ${verifyModalItem.unit}`
+                          : `0 ${verifyModalItem.unit}`}
+                    </span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-light-on-surface-variant mb-1">
+                    Validated / Physical Count Qty ({verifyModalItem.unit}) *
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    required
+                    value={verifiedQty}
+                    onChange={(e) => setVerifiedQty(e.target.value)}
+                    className="w-full rounded-xl border border-light-outline-variant px-3 py-2 text-sm font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-light-on-surface-variant mb-1">
+                    Verification / Wastage Reason
+                  </label>
+                  <div className="flex flex-wrap gap-1.5 mb-2">
+                    {['Physical Stock Audit', 'Spoilage / Wastage', 'Breakage / Damage'].map(
+                      (preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setVerifyReason(preset)}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                            verifyReason === preset
+                              ? 'bg-light-primary text-light-on-primary border-light-primary'
+                              : 'bg-light-surface-container-low border-light-outline-variant'
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      ),
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="Reason..."
+                    value={verifyReason}
+                    onChange={(e) => setVerifyReason(e.target.value)}
+                    className="w-full rounded-xl border border-light-outline-variant px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setVerifyModalItem(null)}
+                    className="px-4 py-2 rounded-full border border-light-outline-variant text-xs font-semibold"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isBusy('verify-stock') || verifiedQty === '' || physQty < 0}
+                    className="px-5 py-2 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    {isBusy('verify-stock') ? 'Saving...' : 'Save Verification'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          );
+        })()}
       </div>
   );
 }
