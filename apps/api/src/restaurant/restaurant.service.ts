@@ -17,6 +17,7 @@ import { JwtUserPayload } from '@hrms/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { AuditService } from '../audit/audit.service';
+import { ProcurementService } from '../procurement/procurement.service';
 
 @Injectable()
 export class RestaurantService {
@@ -24,6 +25,7 @@ export class RestaurantService {
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeGateway,
     private readonly audit: AuditService,
+    private readonly procurementService: ProcurementService,
   ) {}
 
   private async resolveDefaultProperty(propertyId?: string) {
@@ -592,6 +594,11 @@ export class RestaurantService {
     });
 
     this.realtime.emitToProperty(propertyId, 'food_order:updated', { orderId: order.id });
+    if (approve) {
+      await this.procurementService
+        .applyAutoSopDeductionForOrder(propertyId, order.id, user.sub)
+        .catch(() => undefined);
+    }
     return updated;
   }
 
@@ -673,6 +680,11 @@ export class RestaurantService {
     });
 
     this.realtime.emitToProperty(propertyId, 'food_order:updated', { orderId: order.id });
+    if (approve) {
+      await this.procurementService
+        .applyAutoSopDeductionForOrder(propertyId, order.id, user.sub)
+        .catch(() => undefined);
+    }
     return updated;
   }
 
@@ -848,6 +860,10 @@ export class RestaurantService {
         discountReason: dto.discountReason?.trim() || null,
       },
     });
+
+    await this.procurementService
+      .applyAutoSopDeductionForOrder(propertyId, order.id, user.sub)
+      .catch(() => undefined);
 
     return updated;
   }

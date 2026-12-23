@@ -416,4 +416,178 @@ export class ProcurementService {
     });
     return logs;
   }
+
+  async listMenuSops(propertyId: string) {
+    const [menuItems, sopLogs] = await Promise.all([
+      this.prisma.menuItem.findMany({
+        where: { propertyId },
+        include: { category: { select: { name: true } } },
+        orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }],
+      }),
+      this.prisma.auditLog.findMany({
+        where: { propertyId, action: 'MENU_SOP_UPDATED' },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+
+    const sopMap: Record<
+      string,
+      Array<{ inventoryItemId: string; quantityPerUnit: number }>
+    > = {};
+    for (const log of sopLogs) {
+      if (log.entityId && !sopMap[log.entityId]) {
+        const meta = (log.metadata || {}) as {
+          ingredients?: Array<{ inventoryItemId: string; quantityPerUnit: number }>;
+        };
+        sopMap[log.entityId] = Array.isArray(meta.ingredients) ? meta.ingredients : [];
+      }
+    }
+
+    return { menuItems, sops: sopMap };
+  }
+
+  async saveMenuSop(
+    propertyId: string,
+    menuItemId: string,
+    ingredients: Array<{ inventoryItemId: string; quantityPerUnit: number }>,
+    user: JwtUserPayload,
+  ) {
+    const perms = new Set(user.permissions || []);
+    const isAdminOrProcurement =
+      perms.has('PROCUREMENT_PO_MANAGE') ||
+      perms.has('PROCUREMENT_OVERSIGHT') ||
+      user.roles?.includes('SUPER_ADMIN') ||
+      user.roles?.includes('MASTER_MANAGER');
+    if (!isAdminOrProcurement) {
+      throw new BadRequestException('Only Procurement or Admin can configure item SOPs.');
+    }
+
+    const menuItem = await this.prisma.menuItem.findFirst({
+      where: { id: menuItemId, propertyId },
+    });
+    if (!menuItem) throw new NotFoundException('Menu item not found');
+
+    const cleaned = (ingredients || [])
+      .map((i) => ({
+        inventoryItemId: i.inventoryItemId,
+        quantityPerUnit: Number(Number(i.quantityPerUnit).toFixed(3)),
+      }))
+      .filter((i) => i.inventoryItemId && Number.isFinite(i.quantityPerUnit) && i.quantityPerUnit > 0);
+
+    await this.audit.log({
+      organizationId: menuItem.organizationId,
+      propertyId,
+      actorUserId: user.sub,
+      action: 'MENU_SOP_UPDATED',
+      entityType: 'MenuItem',
+      entityId: menuItem.id,
+      metadata: {
+        menuItemName: menuItem.name,
+        ingredients: cleaned,
+      },
+    });
+
+    return { menuItemId: menuItem.id, ingredients: cleaned };
+  }
+
+  async applyAutoSopDeductionForOrder(
+    propertyId: string,
+    orderId: string,
+    actorUserId?: string,
+  ) {
+    const alreadyDeducted = await this.prisma.auditLog.findFirst({
+      where: {
+        propertyId,
+        action: 'INVENTORY_AUTO_SOP_DEDUCTED',
+        entityId: orderId,
+      },
+      select: { id: true },
+    });
+    if (alreadyDeducted) return { deducted: false, reason: 'already_deducted' };
+
+    const order = await this.prisma.foodOrder.findFirst({
+      where: { id: orderId, propertyId },
+      include: { items: true },
+    });
+    if (!order || !order.items.length) return { deducted: false, reason: 'no_items' };
+
+    const { sops } = await this.listMenuSops(propertyId);
+    const totalDeductions = new Map<string, { qty: number; dishes: string[] }>();
+
+    for (const item of order.items) {
+      const recipe = sops[item.menuItemId];
+      if (!recipe || recipe.length === 0) continue;
+      for (const ing of recipe) {
+        const deductQty = Number((ing.quantityPerUnit * item.quantity).toFixed(3));
+        if (deductQty <= 0) continue;
+        const prev = totalDeductions.get(ing.inventoryItemId);
+        const dishLabel = `${item.quantity}x ${item.itemName}`;
+        if (prev) {
+          prev.qty = Number((prev.qty + deductQty).toFixed(3));
+          if (!prev.dishes.includes(dishLabel)) prev.dishes.push(dishLabel);
+        } else {
+          totalDeductions.set(ing.inventoryItemId, { qty: deductQty, dishes: [dishLabel] });
+        }
+      }
+    }
+
+    if (totalDeductions.size === 0) return { deducted: false, reason: 'no_sop_mapped' };
+
+    const deductedItems: Array<{ itemId: string; itemName: string; deducted: number }> = [];
+    for (const [inventoryItemId, info] of totalDeductions.entries()) {
+      const inv = await this.prisma.inventoryItem.findFirst({
+        where: { id: inventoryItemId, propertyId },
+      });
+      if (!inv) continue;
+
+      const previousStock = Number(inv.currentStock);
+      const actualDeducted = Math.min(previousStock, info.qty);
+      const newStock = Math.max(0, Number((previousStock - info.qty).toFixed(2)));
+
+      await this.prisma.inventoryItem.update({
+        where: { id: inv.id },
+        data: { currentStock: newStock },
+      });
+
+      await this.audit.log({
+        organizationId: inv.organizationId,
+        propertyId,
+        actorUserId: actorUserId || null,
+        action: 'INVENTORY_USAGE_RECORDED',
+        entityType: 'InventoryItem',
+        entityId: inv.id,
+        metadata: {
+          itemName: inv.name,
+          sku: inv.sku,
+          category: inv.category,
+          quantity: Number(actualDeducted.toFixed(2)),
+          unit: inv.unit,
+          reason: `Auto SOP: ${order.orderNumber} (${info.dishes.join(', ')})`,
+          previousStock,
+          newStock,
+        },
+      });
+
+      deductedItems.push({
+        itemId: inv.id,
+        itemName: inv.name,
+        deducted: Number(actualDeducted.toFixed(2)),
+      });
+    }
+
+    await this.audit.log({
+      organizationId: order.organizationId,
+      propertyId,
+      actorUserId: actorUserId || null,
+      action: 'INVENTORY_AUTO_SOP_DEDUCTED',
+      entityType: 'FoodOrder',
+      entityId: order.id,
+      metadata: {
+        orderNumber: order.orderNumber,
+        deductedItems,
+      },
+    });
+
+    return { deducted: true, deductedItems };
+  }
 }

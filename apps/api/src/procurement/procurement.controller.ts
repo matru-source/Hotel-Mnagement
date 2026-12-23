@@ -128,4 +128,22 @@ export class ProcurementController {
   listUsageLogs(@Param('propertyId') propertyId: string) {
     return this.procurementService.listUsageLogs(propertyId);
   }
+
+  @Get('sops')
+  @RequirePermissions(PERMISSION_CODES.PROPERTY_VIEW)
+  listMenuSops(@Param('propertyId') propertyId: string) {
+    return this.procurementService.listMenuSops(propertyId);
+  }
+
+  @Post('sops/:menuItemId')
+  @RequirePermissions(PERMISSION_CODES.PROPERTY_VIEW)
+  saveMenuSop(
+    @Param('propertyId') propertyId: string,
+    @Param('menuItemId') menuItemId: string,
+    @Body()
+    body: { ingredients: Array<{ inventoryItemId: string; quantityPerUnit: number }> },
+    @CurrentUser() user: JwtUserPayload,
+  ) {
+    return this.procurementService.saveMenuSop(propertyId, menuItemId, body.ingredients, user);
+  }
 }

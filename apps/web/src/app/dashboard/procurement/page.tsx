@@ -51,10 +51,18 @@ export default function ProcurementPage() {
   const isRoomsOnly =
     !canManageProcurement &&
     (hasPermission('ROOM_CLEANING_MANAGE') || hasPermission('ROOM_SUPERVISOR_VERIFY'));
-  const [activeTab, setActiveTab] = useState<'procurement' | 'stock' | 'usage'>(
+  const [activeTab, setActiveTab] = useState<'procurement' | 'stock' | 'usage' | 'sop'>(
     canManageProcurement ? 'procurement' : 'stock',
   );
   const [usageLogs, setUsageLogs] = useState<any[]>([]);
+  const [sopMenuItems, setSopMenuItems] = useState<any[]>([]);
+  const [sopMap, setSopMap] = useState<
+    Record<string, Array<{ inventoryItemId: string; quantityPerUnit: number }>>
+  >({});
+  const [sopSearch, setSopSearch] = useState('');
+  const [sopDraftIng, setSopDraftIng] = useState<Record<string, { itemId: string; qty: string }>>(
+    {},
+  );
   const [stockSearch, setStockSearch] = useState('');
   const [stockStatusFilter, setStockStatusFilter] = useState<'ALL' | 'LOW' | 'IN_STOCK'>('ALL');
   const [stockPage, setStockPage] = useState(1);
@@ -96,7 +104,7 @@ export default function ProcurementPage() {
       setError(null);
     }
     try {
-      const [invRes, supRes, poRes, usageRes] = await Promise.all([
+      const [invRes, supRes, poRes, usageRes, sopRes] = await Promise.all([
         apiFetch<InventoryDto[]>(
           `/properties/${selectedPropertyId}/procurement/inventory?category=${category}`,
         ),
@@ -105,11 +113,16 @@ export default function ProcurementPage() {
           `/properties/${selectedPropertyId}/procurement/purchase-orders?category=${category}`,
         ),
         apiFetch<any[]>(`/properties/${selectedPropertyId}/procurement/usage-logs`).catch(() => []),
+        apiFetch<{ menuItems: any[]; sops: Record<string, Array<{ inventoryItemId: string; quantityPerUnit: number }>> }>(
+          `/properties/${selectedPropertyId}/procurement/sops`,
+        ).catch(() => ({ menuItems: [], sops: {} })),
       ]);
       setInventory(invRes);
       setSuppliers(supRes);
       setPos(poRes);
       setUsageLogs(usageRes);
+      setSopMenuItems(sopRes.menuItems || []);
+      setSopMap(sopRes.sops || {});
       if (supRes.length) {
         setSelectedSupplierId((prev) => prev || supRes[0].id);
       }
@@ -320,6 +333,19 @@ export default function ProcurementPage() {
           >
             Usage &amp; Verification Log ({usageLogs.length})
           </button>
+          {canManageProcurement && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('sop')}
+              className={`px-4 py-2 rounded-full text-xs font-semibold transition-colors ${
+                activeTab === 'sop'
+                  ? 'bg-light-primary text-light-on-primary'
+                  : 'bg-light-surface border border-light-outline-variant hover:border-light-primary'
+              }`}
+            >
+              Product Master &amp; SOP ({sopMenuItems.length})
+            </button>
+          )}
         </div>
 
         {loading && inventory.length === 0 && (
@@ -1005,6 +1031,203 @@ export default function ProcurementPage() {
             )}
           </section>
         )}
+
+        {activeTab === 'sop' && canManageProcurement && (() => {
+          const sq = sopSearch.trim().toLowerCase();
+          const filteredDishes = sopMenuItems.filter(
+            (m) =>
+              !sq ||
+              m.name.toLowerCase().includes(sq) ||
+              (m.category?.name || '').toLowerCase().includes(sq),
+          );
+
+          async function persistSop(
+            menuItemId: string,
+            dishName: string,
+            ingredients: Array<{ inventoryItemId: string; quantityPerUnit: number }>,
+          ) {
+            if (!selectedPropertyId) return;
+            await runLocked(`sop-${menuItemId}`, async () => {
+              setError(null);
+              try {
+                await apiFetch(
+                  `/properties/${selectedPropertyId}/procurement/sops/${menuItemId}`,
+                  {
+                    method: 'POST',
+                    body: JSON.stringify({ ingredients }),
+                  },
+                );
+                setSopMap((prev) => ({ ...prev, [menuItemId]: ingredients }));
+                setToast(`Saved SOP recipe for ${dishName}. Auto-deducts on billing!`);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Failed to save SOP');
+              }
+            });
+          }
+
+          return (
+            <section className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-headline text-lg font-semibold">
+                    Product Master &amp; Item-Wise SOP ({filteredDishes.length})
+                  </h2>
+                  <p className="text-xs text-light-on-surface-variant">
+                    Map raw inventory ingredients per 1 dish. When an order is billed, stock
+                    deducts automatically and logs to Usage History.
+                  </p>
+                </div>
+                <input
+                  type="search"
+                  placeholder="Search dish or category..."
+                  value={sopSearch}
+                  onChange={(e) => setSopSearch(e.target.value)}
+                  className="rounded-full border border-light-outline-variant bg-light-surface px-4 py-1.5 text-xs w-56"
+                />
+              </div>
+
+              {filteredDishes.length === 0 ? (
+                <p className="text-sm text-light-tertiary py-4">No menu dishes found.</p>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {filteredDishes.map((dish) => {
+                    const currentSop = sopMap[dish.id] || [];
+                    const draft = sopDraftIng[dish.id] || {
+                      itemId: inventory[0]?.id || '',
+                      qty: '0.1',
+                    };
+                    return (
+                      <div
+                        key={dish.id}
+                        className="rounded-2xl bg-light-surface-container-low border border-light-outline-variant p-4 space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="font-headline text-base font-semibold">
+                              {dish.name}
+                            </div>
+                            <div className="text-xs text-light-tertiary">
+                              {dish.category?.name || 'Menu'} · ₹{Number(dish.price).toFixed(0)}
+                            </div>
+                          </div>
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                              currentSop.length > 0
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-amber-50 text-amber-800 border border-amber-200'
+                            }`}
+                          >
+                            {currentSop.length > 0
+                              ? `SOP Ready (${currentSop.length})`
+                              : 'No SOP Set'}
+                          </span>
+                        </div>
+
+                        {currentSop.length > 0 && (
+                          <div className="space-y-1.5">
+                            {currentSop.map((ing) => {
+                              const invObj = inventory.find((i) => i.id === ing.inventoryItemId);
+                              return (
+                                <div
+                                  key={ing.inventoryItemId}
+                                  className="flex items-center justify-between rounded-xl bg-light-surface border border-light-outline-variant px-3 py-1.5 text-xs"
+                                >
+                                  <span>
+                                    <strong className="font-mono">
+                                      {ing.quantityPerUnit} {invObj?.unit || ''}
+                                    </strong>{' '}
+                                    × {invObj?.name || 'Inventory Item'}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy(`sop-${dish.id}`)}
+                                    onClick={() => {
+                                      const next = currentSop.filter(
+                                        (x) => x.inventoryItemId !== ing.inventoryItemId,
+                                      );
+                                      void persistSop(dish.id, dish.name, next);
+                                    }}
+                                    className="text-red-600 font-semibold hover:underline"
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <select
+                            value={draft.itemId}
+                            onChange={(e) =>
+                              setSopDraftIng((prev) => ({
+                                ...prev,
+                                [dish.id]: { ...draft, itemId: e.target.value },
+                              }))
+                            }
+                            className="flex-1 min-w-[140px] rounded-xl border border-light-outline-variant bg-light-surface px-2.5 py-1.5 text-xs"
+                          >
+                            {inventory.map((inv) => (
+                              <option key={inv.id} value={inv.id}>
+                                {inv.name} ({inv.unit})
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="number"
+                            min="0.001"
+                            step="0.001"
+                            placeholder="Qty"
+                            value={draft.qty}
+                            onChange={(e) =>
+                              setSopDraftIng((prev) => ({
+                                ...prev,
+                                [dish.id]: { ...draft, qty: e.target.value },
+                              }))
+                            }
+                            className="w-20 rounded-xl border border-light-outline-variant bg-light-surface px-2.5 py-1.5 text-xs font-mono"
+                          />
+                          <button
+                            type="button"
+                            disabled={
+                              !draft.itemId ||
+                              Number(draft.qty) <= 0 ||
+                              isBusy(`sop-${dish.id}`)
+                            }
+                            onClick={() => {
+                              const qtyNum = Number(draft.qty);
+                              if (!draft.itemId || qtyNum <= 0) return;
+                              const existingIdx = currentSop.findIndex(
+                                (x) => x.inventoryItemId === draft.itemId,
+                              );
+                              const next = [...currentSop];
+                              if (existingIdx >= 0) {
+                                next[existingIdx] = {
+                                  inventoryItemId: draft.itemId,
+                                  quantityPerUnit: qtyNum,
+                                };
+                              } else {
+                                next.push({
+                                  inventoryItemId: draft.itemId,
+                                  quantityPerUnit: qtyNum,
+                                });
+                              }
+                              void persistSop(dish.id, dish.name, next);
+                            }}
+                            className="px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary text-xs font-semibold disabled:opacity-40"
+                          >
+                            {isBusy(`sop-${dish.id}`) ? 'Saving...' : '+ Add / Save SOP'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          );
+        })()}
         {usageModalItem && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]">
             <form
