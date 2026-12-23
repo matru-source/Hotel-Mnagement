@@ -43,6 +43,7 @@ export default function KitchenDisplayAndBillingPage() {
   const [ticketFilter, setTicketFilter] = useState<'ALL' | 'ROOM' | 'TABLE'>('ALL');
   const [selectedBillOrder, setSelectedBillOrder] = useState<FoodOrderDto | null>(null);
   const [selectedUnpaidTable, setSelectedUnpaidTable] = useState<string | null>(null);
+  const [hidePaidBills, setHidePaidBills] = useState(false);
   const [discountType, setDiscountType] = useState<'AMOUNT' | 'PERCENT'>('PERCENT');
   const [discountValue, setDiscountValue] = useState('');
   const [discountReason, setDiscountReason] = useState('');
@@ -633,110 +634,138 @@ export default function KitchenDisplayAndBillingPage() {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start print:block">
-            {/* Left 6 Cols: Merged Unpaid Tables + Settled Bills */}
-            <div className="lg:col-span-6 space-y-3 print:hidden">
-              <h2 className="font-headline text-base font-semibold">
-                Unpaid Tables ({unpaidGroups.length}) · Settled ({paidOrders.length})
-              </h2>
+            {/* Left 6 Cols: Unpaid Tables + Separate Paid Bills Section */}
+            <div className="lg:col-span-6 space-y-5 print:hidden">
+              <div className="space-y-2.5">
+                <h2 className="font-headline text-base font-semibold">
+                  Unpaid Tables ({unpaidGroups.length})
+                </h2>
 
-              {restaurantBills.length === 0 ? (
-                <div className="rounded-2xl bg-dark-surface border border-dark-outline-variant p-8 text-center text-sm text-dark-on-surface-variant">
-                  No restaurant table orders to bill yet. Create a Direct Order in Waiter Service.
+                {unpaidGroups.length === 0 ? (
+                  <div className="rounded-2xl bg-dark-surface border border-dark-outline-variant p-6 text-center text-sm text-dark-on-surface-variant">
+                    No unpaid table bills right now.
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
+                    {unpaidGroups.map((grp) => {
+                      const isSelected = activeGroup?.tableNumber === grp.tableNumber;
+                      const itemMap = new Map<string, number>();
+                      grp.orders.forEach((o) =>
+                        o.items.forEach((i) =>
+                          itemMap.set(i.itemName, (itemMap.get(i.itemName) || 0) + i.quantity),
+                        ),
+                      );
+                      const summaryText = Array.from(itemMap.entries())
+                        .map(([name, qty]) => `${qty}× ${name}`)
+                        .join(', ');
+
+                      return (
+                        <button
+                          key={`grp-${grp.tableNumber}`}
+                          type="button"
+                          onClick={() => {
+                            setSelectedUnpaidTable(grp.tableNumber);
+                            setSelectedBillOrder(grp.orders[0]);
+                          }}
+                          className={`w-full text-left rounded-2xl border p-4 transition-colors flex items-center justify-between gap-3 ${
+                            isSelected
+                              ? 'bg-dark-surface-container border-dark-primary'
+                              : 'bg-dark-surface border-dark-outline-variant hover:border-dark-primary/50'
+                          }`}
+                        >
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="px-2.5 py-0.5 rounded-full bg-muted-copper text-white font-mono text-xs font-semibold">
+                                TABLE {grp.tableNumber}
+                              </span>
+                              <span className="font-mono text-xs text-dark-primary font-semibold">
+                                {grp.orders.length} {grp.orders.length === 1 ? 'Order' : 'Orders'} Merged
+                              </span>
+                            </div>
+                            <p className="text-xs text-dark-on-surface-variant">{summaryText}</p>
+                          </div>
+
+                          <div className="text-right shrink-0 space-y-1">
+                            <div className="font-mono text-sm font-semibold text-dark-primary">
+                              ₹{grp.totalAmount.toFixed(2)}
+                            </div>
+                            <span className="inline-block px-2 py-0.5 rounded-full font-mono text-[10px] font-semibold bg-dark-secondary/20 text-dark-secondary">
+                              UNPAID
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Separate Paid Bills Section with Hide/Show Toggle */}
+              <div className="rounded-2xl bg-dark-surface/60 border border-dark-outline-variant p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-headline text-sm font-semibold text-dark-on-surface">
+                    Paid / Settled Bills ({paidOrders.length})
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setHidePaidBills((prev) => !prev)}
+                    className="px-3 py-1 rounded-full border border-dark-outline-variant bg-dark-surface text-xs font-semibold text-dark-primary hover:border-dark-primary"
+                  >
+                    {hidePaidBills ? 'Show Paid Bills' : 'Hide Paid Bills'}
+                  </button>
                 </div>
-              ) : (
-                <div className="space-y-2 max-h-[540px] overflow-y-auto pr-1">
-                  {unpaidGroups.map((grp) => {
-                    const isSelected = activeGroup?.tableNumber === grp.tableNumber;
-                    const itemMap = new Map<string, number>();
-                    grp.orders.forEach((o) =>
-                      o.items.forEach((i) =>
-                        itemMap.set(i.itemName, (itemMap.get(i.itemName) || 0) + i.quantity),
-                      ),
-                    );
-                    const summaryText = Array.from(itemMap.entries())
-                      .map(([name, qty]) => `${qty}× ${name}`)
-                      .join(', ');
 
-                    return (
-                      <button
-                        key={`grp-${grp.tableNumber}`}
-                        type="button"
-                        onClick={() => {
-                          setSelectedUnpaidTable(grp.tableNumber);
-                          setSelectedBillOrder(grp.orders[0]);
-                        }}
-                        className={`w-full text-left rounded-2xl border p-4 transition-colors flex items-center justify-between gap-3 ${
-                          isSelected
-                            ? 'bg-dark-surface-container border-dark-primary'
-                            : 'bg-dark-surface border-dark-outline-variant hover:border-dark-primary/50'
-                        }`}
-                      >
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="px-2.5 py-0.5 rounded-full bg-muted-copper text-white font-mono text-xs font-semibold">
-                              TABLE {grp.tableNumber}
-                            </span>
-                            <span className="font-mono text-xs text-dark-primary font-semibold">
-                              {grp.orders.length} {grp.orders.length === 1 ? 'Order' : 'Orders'} Merged
-                            </span>
-                          </div>
-                          <p className="text-xs text-dark-on-surface-variant">{summaryText}</p>
-                        </div>
-
-                        <div className="text-right shrink-0 space-y-1">
-                          <div className="font-mono text-sm font-semibold text-dark-primary">
-                            ₹{grp.totalAmount.toFixed(2)}
-                          </div>
-                          <span className="inline-block px-2 py-0.5 rounded-full font-mono text-[10px] font-semibold bg-dark-secondary/20 text-dark-secondary">
-                            UNPAID
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-
-                  {paidOrders.map((b) => {
-                    const isSelected = !activeGroup && selectedBillOrder?.id === b.id;
-                    return (
-                      <button
-                        key={b.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedUnpaidTable(null);
-                          setSelectedBillOrder(b);
-                        }}
-                        className={`w-full text-left rounded-2xl border p-3.5 transition-colors flex items-center justify-between gap-3 opacity-80 ${
-                          isSelected
-                            ? 'bg-dark-surface-container border-dark-primary opacity-100'
-                            : 'bg-dark-surface border-dark-outline-variant hover:border-dark-primary/50'
-                        }`}
-                      >
-                        <div className="space-y-0.5">
-                          <div className="flex items-center gap-2">
-                            <span className="px-2 py-0.5 rounded-full bg-dark-surface-container font-mono text-[11px] font-semibold">
-                              TABLE {b.table?.tableNumber}
-                            </span>
-                            <span className="font-mono text-xs text-dark-on-surface">
-                              {b.orderNumber}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-dark-on-surface-variant">
-                            {b.items.map((i) => `${i.quantity}× ${i.itemName}`).join(', ')}
-                          </p>
-                        </div>
-                        <div className="text-right shrink-0 space-y-1">
-                          <div className="font-mono text-xs font-semibold text-dark-primary">
-                            ₹{Number(b.totalAmount).toFixed(2)}
-                          </div>
-                          <span className="inline-block px-2 py-0.5 rounded-full font-mono text-[10px] font-semibold bg-success/20 text-dark-primary">
-                            PAID
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+                {!hidePaidBills && (
+                  paidOrders.length === 0 ? (
+                    <p className="text-xs text-dark-on-surface-variant">
+                      No paid bills recorded yet.
+                    </p>
+                  ) : (
+                    <div className="space-y-2 max-h-[280px] overflow-y-auto pr-1">
+                      {paidOrders.map((b) => {
+                        const isSelected = !activeGroup && selectedBillOrder?.id === b.id;
+                        return (
+                          <button
+                            key={b.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedUnpaidTable(null);
+                              setSelectedBillOrder(b);
+                            }}
+                            className={`w-full text-left rounded-xl border p-3.5 transition-colors flex items-center justify-between gap-3 opacity-85 ${
+                              isSelected
+                                ? 'bg-dark-surface-container border-dark-primary opacity-100'
+                                : 'bg-dark-surface border-dark-outline-variant hover:border-dark-primary/50'
+                            }`}
+                          >
+                            <div className="space-y-0.5">
+                              <div className="flex items-center gap-2">
+                                <span className="px-2 py-0.5 rounded-full bg-dark-surface-container font-mono text-[11px] font-semibold">
+                                  TABLE {b.table?.tableNumber}
+                                </span>
+                                <span className="font-mono text-xs text-dark-on-surface">
+                                  {b.orderNumber}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-dark-on-surface-variant">
+                                {b.items.map((i) => `${i.quantity}× ${i.itemName}`).join(', ')}
+                              </p>
+                            </div>
+                            <div className="text-right shrink-0 space-y-1">
+                              <div className="font-mono text-xs font-semibold text-dark-primary">
+                                ₹{Number(b.totalAmount).toFixed(2)}
+                              </div>
+                              <span className="inline-block px-2 py-0.5 rounded-full font-mono text-[10px] font-semibold bg-success/20 text-dark-primary">
+                                PAID
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )
+                )}
+              </div>
             </div>
 
             {/* Right 6 Cols: Tiny 58mm/80mm Thermal Receipt + Payment Settlement */}
