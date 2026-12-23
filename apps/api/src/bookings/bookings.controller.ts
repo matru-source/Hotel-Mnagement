@@ -96,6 +96,42 @@ export class BookingsController {
     );
   }
 
+  @Get('bookings/:id/id-scan')
+  @RequirePermissions(PERMISSION_CODES.ROOM_BOOKING_MANAGE)
+  async getIdScan(
+    @CurrentUser() user: JwtUserPayload,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.bookingsService.getIdScan(user.organizationId, propertyId, id);
+  }
+
+  @Post('bookings/:id/id-scan')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(PERMISSION_CODES.ROOM_BOOKING_MANAGE)
+  async saveIdScan(
+    @CurrentUser() user: JwtUserPayload,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body()
+    body: {
+      idType: 'AADHAAR' | 'PAN';
+      idNumber?: string;
+      nameMatchStatus: 'MATCHED' | 'MISMATCH' | 'MANUAL_OVERRIDE';
+      manualApproved?: boolean;
+      ocrText?: string;
+      imageDataUrl: string;
+    },
+  ) {
+    return this.bookingsService.saveIdScan(
+      user.organizationId,
+      propertyId,
+      id,
+      user.sub,
+      body,
+    );
+  }
+
   @Post('bookings/:id/check-in')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions(PERMISSION_CODES.ROOM_BOOKING_MANAGE)
@@ -103,8 +139,15 @@ export class BookingsController {
     @CurrentUser() user: JwtUserPayload,
     @Param('propertyId', ParseUUIDPipe) propertyId: string,
     @Param('id', ParseUUIDPipe) id: string,
+    @Body()
+    body?: {
+      idType?: string;
+      idNumber?: string;
+      nameMatchStatus?: string;
+      manualApproved?: boolean;
+    },
   ) {
-    return this.bookingsService.checkIn(user.organizationId, propertyId, id, user.sub);
+    return this.bookingsService.checkIn(user.organizationId, propertyId, id, user.sub, body);
   }
 
   @Post('bookings/:id/post-night-charge')

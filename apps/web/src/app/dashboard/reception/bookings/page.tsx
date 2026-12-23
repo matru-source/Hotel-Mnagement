@@ -3,9 +3,26 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { PERMISSION_CODES, SYSTEM_ROLE_CODES } from '@hrms/shared';
-import { CalendarSearch, LogIn, LogOut, Plus, Printer, Receipt, XCircle } from 'lucide-react';
+import {
+  AlertTriangle,
+  CalendarSearch,
+  Camera,
+  CheckCircle2,
+  Loader2,
+  LogIn,
+  LogOut,
+  Plus,
+  Printer,
+  Receipt,
+  ShieldCheck,
+  Smartphone,
+  Upload,
+  XCircle,
+} from 'lucide-react';
+import QRCode from 'qrcode';
 import { useAuth } from '@/contexts/auth-context';
 import { ApiError, apiFetch } from '@/lib/api-client';
+import { compressImageToDataUrl, runIdOcrAndMatch } from '@/lib/id-ocr';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 import { HotelLoader } from '@/components/hotel-loader';
 
@@ -223,6 +240,18 @@ export default function BookingsPage() {
   const [overrideBalance, setOverrideBalance] = useState(false);
   const [overrideReason, setOverrideReason] = useState('');
 
+  // Check-In ID Verification Modal state
+  const [checkInTarget, setCheckInTarget] = useState<BookingItem | null>(null);
+  const [checkInIdType, setCheckInIdType] = useState<'AADHAAR' | 'PAN'>('AADHAAR');
+  const [checkInIdNumber, setCheckInIdNumber] = useState('');
+  const [checkInImageDataUrl, setCheckInImageDataUrl] = useState<string | null>(null);
+  const [checkInOcrLoading, setCheckInOcrLoading] = useState(false);
+  const [checkInOcrText, setCheckInOcrText] = useState('');
+  const [checkInNameMatched, setCheckInNameMatched] = useState<boolean | null>(null);
+  const [checkInManualApproved, setCheckInManualApproved] = useState(false);
+  const [checkInQrDataUrl, setCheckInQrDataUrl] = useState<string>('');
+  const [checkInMobileSynced, setCheckInMobileSynced] = useState(false);
+
   // Post-Night Charge Modal state
   const [postNightTarget, setPostNightTarget] = useState<BookingItem | null>(null);
   const [selectedStayDate, setSelectedStayDate] = useState('');
@@ -403,16 +432,146 @@ export default function BookingsPage() {
     }
   };
 
-  const handleCheckIn = async (bookingId: string) => {
-    if (!selectedPropertyId) return;
+  const openCheckInModal = async (booking: BookingItem) => {
+    setError(null);
+    setCheckInTarget(booking);
+    setCheckInIdType('AADHAAR');
+    setCheckInIdNumber('');
+    setCheckInImageDataUrl(null);
+    setCheckInOcrText('');
+    setCheckInNameMatched(null);
+    setCheckInManualApproved(false);
+    setCheckInMobileSynced(false);
+
+    if (typeof window !== 'undefined') {
+      const scanUrl = `${window.location.origin}/dashboard/reception/scan-id?bookingId=${booking.id}`;
+      try {
+        const qr = await QRCode.toDataURL(scanUrl, { width: 180, margin: 1 });
+        setCheckInQrDataUrl(qr);
+      } catch {
+        setCheckInQrDataUrl('');
+      }
+    }
+
+    if (selectedPropertyId) {
+      try {
+        const existing = await apiFetch<{
+          scan: {
+            idType?: 'AADHAAR' | 'PAN';
+            idNumber?: string | null;
+            nameMatchStatus?: 'MATCHED' | 'MISMATCH' | 'MANUAL_OVERRIDE';
+            manualApproved?: boolean;
+            ocrText?: string | null;
+            imageDataUrl?: string;
+          } | null;
+        }>(`/properties/${selectedPropertyId}/bookings/${booking.id}/id-scan`);
+        if (existing?.scan?.imageDataUrl) {
+          setCheckInIdType(existing.scan.idType === 'PAN' ? 'PAN' : 'AADHAAR');
+          setCheckInIdNumber(existing.scan.idNumber ?? '');
+          setCheckInImageDataUrl(existing.scan.imageDataUrl);
+          setCheckInOcrText(existing.scan.ocrText ?? '');
+          setCheckInNameMatched(existing.scan.nameMatchStatus === 'MATCHED');
+          setCheckInManualApproved(Boolean(existing.scan.manualApproved));
+          setCheckInMobileSynced(true);
+        }
+      } catch {
+        // Ignore if no prior scan exists
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (!checkInTarget || !selectedPropertyId) return;
+    const interval = setInterval(async () => {
+      try {
+        const res = await apiFetch<{
+          scan: {
+            idType?: 'AADHAAR' | 'PAN';
+            idNumber?: string | null;
+            nameMatchStatus?: 'MATCHED' | 'MISMATCH' | 'MANUAL_OVERRIDE';
+            manualApproved?: boolean;
+            ocrText?: string | null;
+            imageDataUrl?: string;
+          } | null;
+        }>(`/properties/${selectedPropertyId}/bookings/${checkInTarget.id}/id-scan`);
+        if (res?.scan?.imageDataUrl && res.scan.imageDataUrl !== checkInImageDataUrl) {
+          setCheckInIdType(res.scan.idType === 'PAN' ? 'PAN' : 'AADHAAR');
+          setCheckInIdNumber(res.scan.idNumber ?? '');
+          setCheckInImageDataUrl(res.scan.imageDataUrl);
+          setCheckInOcrText(res.scan.ocrText ?? '');
+          setCheckInNameMatched(res.scan.nameMatchStatus === 'MATCHED');
+          setCheckInManualApproved(Boolean(res.scan.manualApproved));
+          setCheckInMobileSynced(true);
+        }
+      } catch {
+        // Silent background poll
+      }
+    }, 3000);
+    return () => clearInterval(interval);
+  }, [checkInTarget, selectedPropertyId, checkInImageDataUrl]);
+
+  const handleCheckInFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !checkInTarget) return;
+    setError(null);
+    setCheckInMobileSynced(false);
+    setCheckInManualApproved(false);
+    setCheckInNameMatched(null);
+    setCheckInOcrLoading(true);
+    try {
+      const guestFullName = `${checkInTarget.guest.firstName} ${checkInTarget.guest.lastName}`.trim();
+      const compressed = await compressImageToDataUrl(file);
+      setCheckInImageDataUrl(compressed);
+      const res = await runIdOcrAndMatch(compressed, guestFullName, checkInIdType);
+      setCheckInOcrText(res.ocrText);
+      setCheckInNameMatched(res.matched);
+      if (res.detectedIdNumber) {
+        setCheckInIdNumber(res.detectedIdNumber);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to scan ID document');
+    } finally {
+      setCheckInOcrLoading(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleConfirmCheckInWithId = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedPropertyId || !checkInTarget || !checkInImageDataUrl) return;
+    if (!checkInNameMatched && !checkInManualApproved) return;
+    setSubmitting(true);
     setError(null);
     try {
-      await apiFetch(`/properties/${selectedPropertyId}/bookings/${bookingId}/check-in`, {
+      const nameMatchStatus = checkInNameMatched ? 'MATCHED' : 'MANUAL_OVERRIDE';
+      if (!checkInMobileSynced) {
+        await apiFetch(`/properties/${selectedPropertyId}/bookings/${checkInTarget.id}/id-scan`, {
+          method: 'POST',
+          body: JSON.stringify({
+            idType: checkInIdType,
+            idNumber: checkInIdNumber.trim() || undefined,
+            nameMatchStatus,
+            manualApproved: !checkInNameMatched ? checkInManualApproved : false,
+            ocrText: checkInOcrText,
+            imageDataUrl: checkInImageDataUrl,
+          }),
+        });
+      }
+      await apiFetch(`/properties/${selectedPropertyId}/bookings/${checkInTarget.id}/check-in`, {
         method: 'POST',
+        body: JSON.stringify({
+          idType: checkInIdType,
+          idNumber: checkInIdNumber.trim() || undefined,
+          nameMatchStatus,
+          manualApproved: !checkInNameMatched ? checkInManualApproved : false,
+        }),
       });
+      setCheckInTarget(null);
       await loadBookings();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Check-in failed');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -1219,7 +1378,7 @@ export default function BookingsPage() {
                       <>
                         <button
                           type="button"
-                          onClick={() => handleCheckIn(b.id)}
+                          onClick={() => openCheckInModal(b)}
                           className="inline-flex items-center gap-1 rounded bg-brand-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-brand-800"
                         >
                           <LogIn className="h-3.5 w-3.5" />
@@ -1252,6 +1411,225 @@ export default function BookingsPage() {
           </tbody>
         </table>
       </div>
+
+      {checkInTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto">
+          <form
+            onSubmit={handleConfirmCheckInWithId}
+            className="w-full max-w-xl rounded-xl border border-slate-200 bg-white p-5 shadow-xl space-y-4 my-auto"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Guest ID Verification & Check-In — Room {checkInTarget.room.roomNumber}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Booking {checkInTarget.bookingNumber} · Guest:{' '}
+                  <strong className="text-slate-800">
+                    {checkInTarget.guest.firstName} {checkInTarget.guest.lastName}
+                  </strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCheckInTarget(null)}
+                className="rounded px-2 py-1 text-xs text-slate-500 hover:bg-slate-100"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-[1fr_185px]">
+              <div className="space-y-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    ID Document Type
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(['AADHAAR', 'PAN'] as const).map((type) => (
+                      <button
+                        key={type}
+                        type="button"
+                        onClick={() => setCheckInIdType(type)}
+                        className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
+                          checkInIdType === type
+                            ? 'border-slate-900 bg-slate-900 text-white'
+                            : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        {type === 'AADHAAR' ? 'Aadhaar Card' : 'PAN Card'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Capture / Upload {checkInIdType === 'AADHAAR' ? 'Aadhaar' : 'PAN'}
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800">
+                      <Camera className="h-3.5 w-3.5" />
+                      <span>Camera</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        onChange={handleCheckInFileSelect}
+                        className="hidden"
+                      />
+                    </label>
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>Upload Image</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleCheckInFileSelect}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">
+                    {checkInIdType} Number (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={checkInIdNumber}
+                    onChange={(e) => setCheckInIdNumber(e.target.value)}
+                    placeholder={checkInIdType === 'AADHAAR' ? '1234 5678 9012' : 'ABCDE1234F'}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs text-slate-900"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3 text-center">
+                <div className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold text-slate-700">
+                  <Smartphone className="h-3.5 w-3.5" />
+                  <span>Scan on Mobile</span>
+                </div>
+                {checkInQrDataUrl ? (
+                  <img
+                    src={checkInQrDataUrl}
+                    alt="Mobile ID Scan QR"
+                    className="h-28 w-28 rounded border border-slate-200 bg-white p-1"
+                  />
+                ) : (
+                  <div className="flex h-28 w-28 items-center justify-center text-xs text-slate-400">
+                    QR Ready
+                  </div>
+                )}
+                <Link
+                  href={`/dashboard/reception/scan-id?bookingId=${checkInTarget.id}`}
+                  target="_blank"
+                  className="mt-1.5 text-[11px] font-medium text-brand-700 underline"
+                >
+                  Open Mobile Scanner
+                </Link>
+                <p className="mt-0.5 text-[10px] text-slate-500">
+                  Auto-syncs every 3s
+                </p>
+              </div>
+            </div>
+
+            {checkInImageDataUrl && (
+              <div className="space-y-2.5 border-t border-slate-200 pt-3">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-700">Scanned Document Preview</span>
+                  {checkInMobileSynced && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-800">
+                      <CheckCircle2 className="h-3 w-3" /> Synced from Mobile
+                    </span>
+                  )}
+                </div>
+                <div className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+                  <img
+                    src={checkInImageDataUrl}
+                    alt="Guest ID Preview"
+                    className="max-h-44 w-full object-contain"
+                  />
+                </div>
+
+                {checkInOcrLoading ? (
+                  <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>
+                      Running OCR & checking name against{' '}
+                      <strong>
+                        {checkInTarget.guest.firstName} {checkInTarget.guest.lastName}
+                      </strong>
+                      ...
+                    </span>
+                  </div>
+                ) : checkInNameMatched === true ? (
+                  <div className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                    <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                    <div>
+                      <p className="font-semibold">Name Matched on Document</p>
+                      <p className="text-[11px]">
+                        Guest name verified on the {checkInIdType} scan. Ready for Check-In.
+                      </p>
+                    </div>
+                  </div>
+                ) : checkInNameMatched === false ? (
+                  <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                      <div>
+                        <p className="font-semibold">Name Mismatch / Unclear OCR Warning</p>
+                        <p className="text-[11px]">
+                          Document text did not clearly match{' '}
+                          <strong>
+                            {checkInTarget.guest.firstName} {checkInTarget.guest.lastName}
+                          </strong>
+                          . Please check the physical ID card before proceeding.
+                        </p>
+                      </div>
+                    </div>
+                    <label className="flex cursor-pointer items-start gap-2 rounded border border-amber-300 bg-white p-2 font-medium text-slate-900">
+                      <input
+                        type="checkbox"
+                        checked={checkInManualApproved}
+                        onChange={(e) => setCheckInManualApproved(e.target.checked)}
+                        className="mt-0.5 h-4 w-4"
+                      />
+                      <span>
+                        I have manually verified the physical {checkInIdType} card and give
+                        permission to Check In this guest.
+                      </span>
+                    </label>
+                  </div>
+                ) : null}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setCheckInTarget(null)}
+                className="rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={
+                  submitting ||
+                  checkInOcrLoading ||
+                  !checkInImageDataUrl ||
+                  (!checkInNameMatched && !checkInManualApproved)
+                }
+                className="rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              >
+                {submitting ? 'Checking In...' : 'Complete Check-In'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {checkoutTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">

@@ -625,11 +625,84 @@ export class BookingsService {
     return this.getBooking(organizationId, propertyId, bookingId);
   }
 
+  async saveIdScan(
+    organizationId: string,
+    propertyId: string,
+    bookingId: string,
+    actorUserId: string,
+    payload: {
+      idType: 'AADHAAR' | 'PAN';
+      idNumber?: string;
+      nameMatchStatus: 'MATCHED' | 'MISMATCH' | 'MANUAL_OVERRIDE';
+      manualApproved?: boolean;
+      ocrText?: string;
+      imageDataUrl: string;
+    },
+  ) {
+    const booking = await this.prisma.booking.findFirst({
+      where: { id: bookingId, organizationId, propertyId },
+      select: { id: true, bookingNumber: true },
+    });
+    if (!booking) {
+      throw new NotFoundException('Booking not found in this property');
+    }
+
+    const scanMetadata = {
+      bookingNumber: booking.bookingNumber,
+      idType: payload.idType,
+      idNumber: payload.idNumber?.trim() || null,
+      nameMatchStatus: payload.nameMatchStatus,
+      manualApproved: Boolean(payload.manualApproved),
+      ocrText: payload.ocrText ? payload.ocrText.slice(0, 600) : null,
+      imageDataUrl: payload.imageDataUrl,
+      scannedAt: new Date().toISOString(),
+    };
+
+    await this.auditService.log({
+      organizationId,
+      propertyId,
+      actorUserId,
+      action: 'BOOKING_ID_SCANNED',
+      entityType: 'Booking',
+      entityId: bookingId,
+      metadata: scanMetadata,
+    });
+
+    this.realtimeGateway.emitToProperty(propertyId, 'booking:updated', {
+      bookingId,
+      idScanned: true,
+    });
+
+    return { ok: true, scan: scanMetadata };
+  }
+
+  async getIdScan(organizationId: string, propertyId: string, bookingId: string) {
+    const log = await this.prisma.auditLog.findFirst({
+      where: {
+        organizationId,
+        propertyId,
+        entityType: 'Booking',
+        entityId: bookingId,
+        action: 'BOOKING_ID_SCANNED',
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { metadata: true, createdAt: true },
+    });
+
+    return { scan: log?.metadata ?? null };
+  }
+
   async checkIn(
     organizationId: string,
     propertyId: string,
     bookingId: string,
     actorUserId: string,
+    idVerification?: {
+      idType?: string;
+      idNumber?: string;
+      nameMatchStatus?: string;
+      manualApproved?: boolean;
+    },
   ) {
     const now = new Date();
     let roomNumberForEvent = '';
@@ -800,6 +873,14 @@ export class BookingsService {
               roomNumber: room.room_number,
               night1Date,
               night1Charge: nightlyRate.toFixed(2),
+              ...(idVerification?.idType
+                ? {
+                    idType: idVerification.idType,
+                    idNumber: idVerification.idNumber ?? null,
+                    nameMatchStatus: idVerification.nameMatchStatus ?? null,
+                    manualApproved: Boolean(idVerification.manualApproved),
+                  }
+                : {}),
             },
           },
           tx,

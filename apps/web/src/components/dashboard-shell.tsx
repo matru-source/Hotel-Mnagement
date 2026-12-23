@@ -8,6 +8,7 @@ import {
   BedDouble,
   Building2,
   CalendarCheck,
+  Camera,
   ChefHat,
   ClipboardCheck,
   FileSearch,
@@ -125,6 +126,12 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       href: '/dashboard/reception/bookings',
       label: 'Bookings & Stays',
       icon: CalendarCheck,
+      visible: hasPermission(PERMISSION_CODES.ROOM_BOOKING_MANAGE),
+    },
+    {
+      href: '/dashboard/reception/scan-id',
+      label: 'Mobile ID Scanner',
+      icon: Camera,
       visible: hasPermission(PERMISSION_CODES.ROOM_BOOKING_MANAGE),
     },
     {
