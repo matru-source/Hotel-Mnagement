@@ -81,8 +81,10 @@ export default function ProcurementPage() {
   const [suppliers, setSuppliers] = useState<SupplierDto[]>([]);
   const [pos, setPos] = useState<PoDto[]>([]);
   const [selectedSupplierId, setSelectedSupplierId] = useState('');
-  const [selectedItemId, setSelectedItemId] = useState('');
-  const [poQty, setPoQty] = useState(10);
+  const [poNotes, setPoNotes] = useState('');
+  const [poRows, setPoRows] = useState<
+    Array<{ rowId: string; inventoryItemId: string; unitCost: string; quantityOrdered: string }>
+  >([]);
   const [newSupplierName, setNewSupplierName] = useState('');
   const [newSupplierPhone, setNewSupplierPhone] = useState('');
   const [newItem, setNewItem] = useState({
@@ -127,7 +129,18 @@ export default function ProcurementPage() {
         setSelectedSupplierId((prev) => prev || supRes[0].id);
       }
       if (invRes.length) {
-        setSelectedItemId((prev) => prev || invRes[0].id);
+        setPoRows((prev) =>
+          prev.length > 0
+            ? prev
+            : [
+                {
+                  rowId: `row-${Date.now()}`,
+                  inventoryItemId: invRes[0].id,
+                  unitCost: String(Number(invRes[0].unitCost)),
+                  quantityOrdered: '10',
+                },
+              ],
+        );
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load procurement data');
@@ -144,9 +157,20 @@ export default function ProcurementPage() {
 
   async function createPo(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedPropertyId || !selectedSupplierId || !selectedItemId) return;
-    const item = inventory.find((i) => i.id === selectedItemId);
-    if (!item) return;
+    if (!selectedPropertyId || !selectedSupplierId) return;
+    const validItems = poRows
+      .filter((r) => r.inventoryItemId && Number(r.quantityOrdered) > 0)
+      .map((r) => ({
+        inventoryItemId: r.inventoryItemId,
+        quantityOrdered: Number(r.quantityOrdered),
+        unitCost: Math.max(0, Number(r.unitCost || 0)),
+      }));
+    if (validItems.length === 0) {
+      setError('Add at least one product with quantity > 0.');
+      return;
+    }
+    const firstInv = inventory.find((i) => i.id === validItems[0].inventoryItemId);
+    const poCategory = firstInv?.category || 'KITCHEN';
     setError(null);
     await runLocked('create-po', async () => {
       try {
@@ -154,17 +178,27 @@ export default function ProcurementPage() {
           method: 'POST',
           body: JSON.stringify({
             supplierId: selectedSupplierId,
-            category: item.category,
-            items: [
-              {
-                inventoryItemId: item.id,
-                quantityOrdered: Math.max(1, poQty),
-                unitCost: Number(item.unitCost),
-              },
-            ],
+            category: poCategory,
+            notes: poNotes.trim() || undefined,
+            items: validItems,
           }),
         });
-        setToast('Purchase Order created and sent for Super Admin approval!');
+        setToast(
+          `Purchase Order (${validItems.length} item${validItems.length > 1 ? 's' : ''}) raised and sent for Admin approval!`,
+        );
+        setPoNotes('');
+        if (inventory.length > 0) {
+          setPoRows([
+            {
+              rowId: `row-${Date.now()}`,
+              inventoryItemId: inventory[0].id,
+              unitCost: String(Number(inventory[0].unitCost)),
+              quantityOrdered: '10',
+            },
+          ]);
+        } else {
+          setPoRows([]);
+        }
         await loadData(true);
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Failed to create purchase order');
@@ -384,57 +418,240 @@ export default function ProcurementPage() {
           </section>
         )}
 
-        {/* Quick Create PO */}
-        <form
-          onSubmit={createPo}
-          className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 grid grid-cols-1 md:grid-cols-4 gap-3 items-end"
-        >
-          <label className="flex flex-col gap-1 text-xs font-semibold">
-            Supplier
-            <select
-              value={selectedSupplierId}
-              onChange={(e) => setSelectedSupplierId(e.target.value)}
-              className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm"
+        {/* Multi-Item PO Builder */}
+        {(() => {
+          const validRows = poRows.filter((r) => r.inventoryItemId && Number(r.quantityOrdered) > 0);
+          const grandTotal = validRows.reduce(
+            (sum, r) => sum + Math.max(0, Number(r.unitCost || 0)) * Number(r.quantityOrdered),
+            0,
+          );
+          return (
+            <form
+              onSubmit={createPo}
+              className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-4"
             >
-              {suppliers.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold">
-            Item (Kitchen / Room)
-            <select
-              value={selectedItemId}
-              onChange={(e) => setSelectedItemId(e.target.value)}
-              className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm"
-            >
-              {inventory.map((i) => (
-                <option key={i.id} value={i.id}>
-                  [{i.category}] {i.name} (₹{Number(i.unitCost)}/{i.unit})
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold">
-            Order Quantity
-            <input
-              type="number"
-              min={1}
-              value={poQty}
-              onChange={(e) => setPoQty(Number(e.target.value))}
-              className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm font-mono"
-            />
-          </label>
-          <button
-            type="submit"
-            disabled={!selectedSupplierId || !selectedItemId || poQty < 1 || isBusy('create-po')}
-            className="py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            {isBusy('create-po') ? 'Creating PO...' : '+ Create PO (Needs Admin Approval)'}
-          </button>
-        </form>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant pb-3">
+                <div>
+                  <h2 className="font-headline text-lg font-semibold">
+                    Raise Multi-Item Purchase Order
+                  </h2>
+                  <p className="text-xs text-light-on-surface-variant">
+                    Add multiple grocery or room products into a single PO with editable market rates.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {lowStockItems.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPoRows(
+                          lowStockItems.map((item, idx) => ({
+                            rowId: `low-${item.id}-${Date.now()}-${idx}`,
+                            inventoryItemId: item.id,
+                            unitCost: String(Number(item.unitCost)),
+                            quantityOrdered: String(
+                              Math.max(
+                                1,
+                                Math.ceil(
+                                  Number(item.minStockThreshold) - Number(item.currentStock),
+                                ),
+                              ),
+                            ),
+                          })),
+                        );
+                        setToast(`Loaded ${lowStockItems.length} low-stock item(s) into PO.`);
+                      }}
+                      className="px-3.5 py-1.5 rounded-full border border-amber bg-amber/15 text-xs font-semibold hover:bg-amber/25"
+                    >
+                      + Load All Low-Stock ({lowStockItems.length})
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={inventory.length === 0}
+                    onClick={() => {
+                      const nextInv =
+                        inventory.find((i) => !poRows.some((r) => r.inventoryItemId === i.id)) ||
+                        inventory[0];
+                      if (!nextInv) return;
+                      setPoRows((prev) => [
+                        ...prev,
+                        {
+                          rowId: `row-${Date.now()}-${prev.length}`,
+                          inventoryItemId: nextInv.id,
+                          unitCost: String(Number(nextInv.unitCost)),
+                          quantityOrdered: '10',
+                        },
+                      ]);
+                    }}
+                    className="px-3.5 py-1.5 rounded-full border border-light-outline-variant bg-light-surface-container-low text-xs font-semibold hover:border-light-primary disabled:opacity-40"
+                  >
+                    + Add Product Row
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <label className="flex flex-col gap-1 text-xs font-semibold">
+                  Supplier *
+                  <select
+                    value={selectedSupplierId}
+                    onChange={(e) => setSelectedSupplierId(e.target.value)}
+                    className="rounded-xl border border-light-outline-variant bg-light-surface px-3 py-2 text-sm"
+                  >
+                    {suppliers.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex flex-col gap-1 text-xs font-semibold">
+                  PO Reference / Notes (optional)
+                  <input
+                    type="text"
+                    placeholder="e.g. Daily Morning Grocery Order"
+                    value={poNotes}
+                    onChange={(e) => setPoNotes(e.target.value)}
+                    className="rounded-xl border border-light-outline-variant px-3 py-2 text-sm"
+                  />
+                </label>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-light-outline-variant uppercase text-light-tertiary">
+                    <tr>
+                      <th className="py-2 pr-3">Product (Stock)</th>
+                      <th className="py-2 pr-3">Master Price</th>
+                      <th className="py-2 pr-3">Changed Price (₹)</th>
+                      <th className="py-2 pr-3">Order Qty</th>
+                      <th className="py-2 pr-3">Line Value</th>
+                      <th className="py-2 text-right">Remove</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-light-outline-variant">
+                    {poRows.map((row) => {
+                      const inv = inventory.find((i) => i.id === row.inventoryItemId);
+                      const masterPrice = inv ? Number(inv.unitCost) : 0;
+                      const changedPrice = Math.max(0, Number(row.unitCost || 0));
+                      const qtyNum = Math.max(0, Number(row.quantityOrdered || 0));
+                      const lineTotal = changedPrice * qtyNum;
+                      return (
+                        <tr key={row.rowId}>
+                          <td className="py-2 pr-3 min-w-[220px]">
+                            <select
+                              value={row.inventoryItemId}
+                              onChange={(e) => {
+                                const nextId = e.target.value;
+                                const nextInv = inventory.find((i) => i.id === nextId);
+                                setPoRows((prev) =>
+                                  prev.map((r) =>
+                                    r.rowId === row.rowId
+                                      ? {
+                                          ...r,
+                                          inventoryItemId: nextId,
+                                          unitCost: nextInv ? String(Number(nextInv.unitCost)) : r.unitCost,
+                                        }
+                                      : r,
+                                  ),
+                                );
+                              }}
+                              className="w-full rounded-xl border border-light-outline-variant bg-light-surface px-2.5 py-1.5 text-xs"
+                            >
+                              {inventory.map((i) => (
+                                <option key={i.id} value={i.id}>
+                                  [{i.category}] {i.name} ({i.currentStock} {i.unit})
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="py-2 pr-3 font-mono text-light-tertiary whitespace-nowrap">
+                            ₹{masterPrice.toFixed(2)}/{inv?.unit || 'unit'}
+                          </td>
+                          <td className="py-2 pr-3 w-32">
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={row.unitCost}
+                              onChange={(e) =>
+                                setPoRows((prev) =>
+                                  prev.map((r) =>
+                                    r.rowId === row.rowId ? { ...r, unitCost: e.target.value } : r,
+                                  ),
+                                )
+                              }
+                              className="w-full rounded-xl border border-light-outline-variant px-2.5 py-1.5 text-xs font-mono"
+                            />
+                          </td>
+                          <td className="py-2 pr-3 w-28">
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="number"
+                                min="0.01"
+                                step="0.01"
+                                value={row.quantityOrdered}
+                                onChange={(e) =>
+                                  setPoRows((prev) =>
+                                    prev.map((r) =>
+                                      r.rowId === row.rowId
+                                        ? { ...r, quantityOrdered: e.target.value }
+                                        : r,
+                                    ),
+                                  )
+                                }
+                                className="w-full rounded-xl border border-light-outline-variant px-2.5 py-1.5 text-xs font-mono"
+                              />
+                              <span className="text-[11px] font-mono text-light-tertiary">
+                                {inv?.unit || ''}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="py-2 pr-3 font-mono font-semibold text-light-primary whitespace-nowrap">
+                            ₹{lineTotal.toFixed(2)}
+                          </td>
+                          <td className="py-2 text-right">
+                            <button
+                              type="button"
+                              disabled={poRows.length <= 1}
+                              onClick={() =>
+                                setPoRows((prev) => prev.filter((r) => r.rowId !== row.rowId))
+                              }
+                              className="text-xs font-semibold text-red-600 hover:underline disabled:opacity-30"
+                            >
+                              Remove
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-light-outline-variant">
+                <div className="text-sm font-mono">
+                  <span className="text-light-on-surface-variant">
+                    {validRows.length} {validRows.length === 1 ? 'Product' : 'Products'} ·{' '}
+                  </span>
+                  <strong className="text-light-primary">
+                    PO Total: ₹{grandTotal.toFixed(2)}
+                  </strong>
+                </div>
+                <button
+                  type="submit"
+                  disabled={!selectedSupplierId || validRows.length === 0 || isBusy('create-po')}
+                  className="py-2.5 px-6 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  {isBusy('create-po')
+                    ? 'Raising PO...'
+                    : `Raise Single PO (${validRows.length} ${validRows.length === 1 ? 'Item' : 'Items'})`}
+                </button>
+              </div>
+            </form>
+          );
+        })()}
 
         {/* Purchase Orders Table */}
         {(() => {
