@@ -704,7 +704,6 @@ export default function AdminReportsPage() {
                   >
                     <option value="ALL">All Sources</option>
                     <option value="ROOM_QR">Room QR</option>
-                    <option value="TABLE_QR">Table QR</option>
                     <option value="WAITER_DIRECT">Waiter Direct</option>
                   </select>
                   <select
@@ -1103,17 +1102,14 @@ export default function AdminReportsPage() {
 
             <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-5">
               <h2 className="font-headline text-lg font-semibold mb-3">
-                Orders by Source (Room QR vs Table QR vs Waiter Direct)
+                Orders by Source (Room QR vs Waiter Direct Table Orders)
               </h2>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 font-mono text-sm">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 font-mono text-sm">
                 <div className="p-3 rounded-xl bg-light-surface-container-low">
                   Room QR: {kpiRoomQr}
                 </div>
                 <div className="p-3 rounded-xl bg-light-surface-container-low">
-                  Table QR: {kpiTableQr}
-                </div>
-                <div className="p-3 rounded-xl bg-light-surface-container-low">
-                  Waiter Direct: {kpiWaiter}
+                  Waiter Direct (Tables): {kpiWaiter}
                 </div>
               </div>
             </div>

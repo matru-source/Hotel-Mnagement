@@ -67,50 +67,6 @@ export class RestaurantController {
     return this.restaurantService.requestRoomQrCancellation(roomNumber, orderId, body);
   }
 
-  @Public()
-  @Get('public/qr/table/:tableNumber')
-  validateTableQr(
-    @Param('tableNumber') tableNumber: string,
-    @Query('propertyId') propertyId?: string,
-  ) {
-    return this.restaurantService.validateTableQr(tableNumber, propertyId);
-  }
-
-  @Public()
-  @Post('public/qr/table/:tableNumber/orders')
-  createTableQrOrder(
-    @Param('tableNumber') tableNumber: string,
-    @Body() body: CreateTableQrOrderDto,
-  ) {
-    return this.restaurantService.createTableQrOrder(tableNumber, body);
-  }
-
-  @Public()
-  @Get('public/qr/table/:tableNumber/orders')
-  getTableQrOrders(
-    @Param('tableNumber') tableNumber: string,
-    @Query('orderIds') orderIds?: string,
-    @Query('orderNumber') orderNumber?: string,
-    @Query('propertyId') propertyId?: string,
-  ) {
-    return this.restaurantService.getTableQrOrders(
-      tableNumber,
-      orderIds,
-      propertyId,
-      orderNumber,
-    );
-  }
-
-  @Public()
-  @Post('public/qr/table/:tableNumber/orders/:orderId/cancel-request')
-  requestTableQrCancellation(
-    @Param('tableNumber') tableNumber: string,
-    @Param('orderId') orderId: string,
-    @Body() body: GuestCancelOrderDto,
-  ) {
-    return this.restaurantService.requestTableQrCancellation(tableNumber, orderId, body);
-  }
-
   @Get('properties/:propertyId/restaurant/orders')
   @RequirePermissions(PERMISSION_CODES.PROPERTY_VIEW)
   listOrders(

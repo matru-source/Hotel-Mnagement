@@ -38,7 +38,7 @@ interface QrCardItem {
 export default function QrCodesPage() {
   const { selectedPropertyId } = useAuth();
   const [propertyName, setPropertyName] = useState('Grand Horizon Hotel & Bistro');
-  const [activeTab, setActiveTab] = useState<'tables' | 'rooms'>('tables');
+  const [activeTab, setActiveTab] = useState<'rooms'>('rooms');
   const [tables, setTables] = useState<TableDto[]>([]);
   const [rooms, setRooms] = useState<RoomDto[]>([]);
   const [qrMap, setQrMap] = useState<Record<string, string>>({});
@@ -86,19 +86,6 @@ export default function QrCodesPage() {
   useAutoRefresh(() => loadData(true), 15000, Boolean(selectedPropertyId));
 
   const cards = useMemo<QrCardItem[]>(() => {
-    if (activeTab === 'tables') {
-      return [...tables]
-        .sort((a, b) => a.tableNumber.localeCompare(b.tableNumber, undefined, { numeric: true }))
-        .map((t) => ({
-          id: `table-${t.id}`,
-          kind: 'tables',
-          title: `Table ${t.tableNumber}`,
-          subtitle: `${t.capacity} Seats`,
-          helperText: 'Scan to browse menu & order (Waiter confirms)',
-          url: `${origin}/qr/table/${encodeURIComponent(t.tableNumber)}`,
-          fileName: `table-${t.tableNumber}-qr.png`,
-        }));
-    }
     return [...rooms]
       .sort((a, b) => a.roomNumber.localeCompare(b.roomNumber, undefined, { numeric: true }))
       .map((r) => ({
@@ -110,7 +97,7 @@ export default function QrCodesPage() {
         url: `${origin}/qr/room/${encodeURIComponent(r.roomNumber)}`,
         fileName: `room-${r.roomNumber}-qr.png`,
       }));
-  }, [activeTab, tables, rooms, origin]);
+  }, [rooms, origin]);
 
   const filteredCards = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -244,7 +231,7 @@ export default function QrCodesPage() {
             QR Codes &amp; Stickers
           </h1>
           <p className="text-sm text-light-on-surface-variant mt-0.5">
-            Download or print scannable QR stickers for restaurant tables and hotel rooms.
+            Download or print scannable QR stickers for hotel rooms.
             Room QRs automatically ask guests for their active Stay ID (<span className="font-mono">STY-XXXX</span>).
           </p>
         </div>
@@ -256,7 +243,7 @@ export default function QrCodesPage() {
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold transition-opacity hover:opacity-95 disabled:opacity-40"
         >
           <Printer className="w-4 h-4" />
-          Print All ({activeTab === 'tables' ? 'Tables' : 'Rooms'})
+          Print All (Rooms)
         </button>
       </div>
 
@@ -266,28 +253,10 @@ export default function QrCodesPage() {
           <button
             type="button"
             onClick={() => {
-              setActiveTab('tables');
-              setSearch('');
-            }}
-            className={`px-4 py-1.5 rounded-full text-sm font-semibold transition-colors ${
-              activeTab === 'tables'
-                ? 'bg-light-primary text-light-on-primary'
-                : 'text-light-on-surface-variant hover:text-light-on-surface'
-            }`}
-          >
-            Tables ({tables.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => {
               setActiveTab('rooms');
               setSearch('');
             }}
-            className={`px-4 py-1.5 rounded-full text-sm font-semibold transition-colors ${
-              activeTab === 'rooms'
-                ? 'bg-light-primary text-light-on-primary'
-                : 'text-light-on-surface-variant hover:text-light-on-surface'
-            }`}
+            className="px-4 py-1.5 rounded-full text-sm font-semibold bg-light-primary text-light-on-primary"
           >
             Rooms ({rooms.length})
           </button>
@@ -299,7 +268,7 @@ export default function QrCodesPage() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={`Search ${activeTab === 'tables' ? 'table' : 'room'}...`}
+            placeholder="Search room..."
             className="w-full rounded-full bg-light-surface border border-light-outline-variant pl-9 pr-4 py-2 text-sm focus:outline-none focus:border-light-primary"
           />
         </div>
