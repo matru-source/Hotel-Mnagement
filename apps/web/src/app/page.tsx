@@ -330,16 +330,24 @@ export default function HotelHomePage() {
             </Link>
           </nav>
 
-          <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-light-surface border border-light-outline-variant font-mono text-xs">
-            <span
-              className={`w-2 h-2 rounded-full ${
-                totalOpenForDates === 0 ? 'bg-error' : 'bg-success'
-              }`}
-            />
-            {totalOpenForDates !== null
-              ? `${totalOpenForDates} / ${totalRoomsCount} Rooms Open`
-              : `${totalRoomsCount} Rooms · Online Direct`}
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href="/login"
+              className="md:hidden inline-flex items-center px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary font-semibold text-xs shadow-sm"
+            >
+              Staff Login
+            </Link>
+            <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-light-surface border border-light-outline-variant font-mono text-[11px] sm:text-xs">
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  totalOpenForDates === 0 ? 'bg-error' : 'bg-success'
+                }`}
+              />
+              {totalOpenForDates !== null
+                ? `${totalOpenForDates} / ${totalRoomsCount} Rooms Open`
+                : `${totalRoomsCount} Rooms · Online Direct`}
+            </span>
+          </div>
         </div>
       </header>
 
