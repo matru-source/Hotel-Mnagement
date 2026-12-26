@@ -799,16 +799,34 @@ export class RestaurantService {
       include: { items: true, table: true },
     });
     if (!order) throw new NotFoundException('Order not found');
+    if (order.paymentStatus === FoodOrderPaymentStatus.PAID) {
+      throw new ConflictException('Order is already paid');
+    }
+    if (order.source === FoodOrderSource.ROOM_QR) {
+      throw new BadRequestException('Room QR orders are settled via Room Folio');
+    }
+    if (
+      order.status === FoodOrderStatus.CANCELLED ||
+      order.status === FoodOrderStatus.REJECTED ||
+      order.status === FoodOrderStatus.PENDING_WAITER
+    ) {
+      throw new BadRequestException(`Cannot settle order in ${order.status} status`);
+    }
 
     const rawSubtotal = Number(order.subtotal);
     const rawVal = Number(dto.discountValue || 0);
+    if (rawVal < 0) {
+      throw new BadRequestException('Discount value cannot be negative');
+    }
+    if (dto.discountType === 'PERCENT' && rawVal > 100) {
+      throw new BadRequestException('Percentage discount cannot exceed 100%');
+    }
     let discountAmount = 0;
     if (rawVal > 0) {
       if (dto.discountType === 'PERCENT') {
-        const pct = Math.min(100, Math.max(0, rawVal));
-        discountAmount = Number(((rawSubtotal * pct) / 100).toFixed(2));
+        discountAmount = Number(((rawSubtotal * rawVal) / 100).toFixed(2));
       } else {
-        discountAmount = Math.min(rawSubtotal, Math.max(0, Number(rawVal.toFixed(2))));
+        discountAmount = Math.min(rawSubtotal, Number(rawVal.toFixed(2)));
       }
     }
 

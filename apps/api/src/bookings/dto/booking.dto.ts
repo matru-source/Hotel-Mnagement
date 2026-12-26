@@ -1,5 +1,6 @@
 import {
   IsBoolean,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsNumber,
@@ -126,4 +127,50 @@ export class CheckOutBookingDto {
   @MinLength(5)
   @MaxLength(255)
   overrideReason?: string;
+}
+
+export class SaveIdScanDto {
+  @IsIn(['AADHAAR', 'PAN'])
+  idType!: 'AADHAAR' | 'PAN';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  idNumber?: string;
+
+  @IsIn(['MATCHED', 'MISMATCH', 'MANUAL_OVERRIDE'])
+  nameMatchStatus!: 'MATCHED' | 'MISMATCH' | 'MANUAL_OVERRIDE';
+
+  @IsOptional()
+  @IsBoolean()
+  manualApproved?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  ocrText?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(3_000_000)
+  imageDataUrl!: string;
+}
+
+export class CheckInBookingDto {
+  @IsOptional()
+  @IsIn(['AADHAAR', 'PAN'])
+  idType?: 'AADHAAR' | 'PAN';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  idNumber?: string;
+
+  @IsOptional()
+  @IsIn(['MATCHED', 'MISMATCH', 'MANUAL_OVERRIDE'])
+  nameMatchStatus?: 'MATCHED' | 'MISMATCH' | 'MANUAL_OVERRIDE';
+
+  @IsOptional()
+  @IsBoolean()
+  manualApproved?: boolean;
 }

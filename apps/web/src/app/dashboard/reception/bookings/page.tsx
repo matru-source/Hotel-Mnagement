@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { PERMISSION_CODES, SYSTEM_ROLE_CODES } from '@hrms/shared';
 import {
@@ -251,6 +251,8 @@ export default function BookingsPage() {
   const [checkInManualApproved, setCheckInManualApproved] = useState(false);
   const [checkInQrDataUrl, setCheckInQrDataUrl] = useState<string>('');
   const [checkInMobileSynced, setCheckInMobileSynced] = useState(false);
+  const localDesktopUploadRef = useRef(false);
+  const lastSyncedScanAtRef = useRef<string | null>(null);
 
   // Post-Night Charge Modal state
   const [postNightTarget, setPostNightTarget] = useState<BookingItem | null>(null);
@@ -442,6 +444,8 @@ export default function BookingsPage() {
     setCheckInNameMatched(null);
     setCheckInManualApproved(false);
     setCheckInMobileSynced(false);
+    localDesktopUploadRef.current = false;
+    lastSyncedScanAtRef.current = null;
 
     if (typeof window !== 'undefined') {
       const scanUrl = `${window.location.origin}/dashboard/reception/scan-id?bookingId=${booking.id}`;
@@ -463,9 +467,11 @@ export default function BookingsPage() {
             manualApproved?: boolean;
             ocrText?: string | null;
             imageDataUrl?: string;
+            scannedAt?: string;
           } | null;
         }>(`/properties/${selectedPropertyId}/bookings/${booking.id}/id-scan`);
         if (existing?.scan?.imageDataUrl) {
+          lastSyncedScanAtRef.current = existing.scan.scannedAt ?? existing.scan.imageDataUrl;
           setCheckInIdType(existing.scan.idType === 'PAN' ? 'PAN' : 'AADHAAR');
           setCheckInIdNumber(existing.scan.idNumber ?? '');
           setCheckInImageDataUrl(existing.scan.imageDataUrl);
@@ -483,6 +489,7 @@ export default function BookingsPage() {
   useEffect(() => {
     if (!checkInTarget || !selectedPropertyId) return;
     const interval = setInterval(async () => {
+      if (localDesktopUploadRef.current) return;
       try {
         const res = await apiFetch<{
           scan: {
@@ -492,9 +499,12 @@ export default function BookingsPage() {
             manualApproved?: boolean;
             ocrText?: string | null;
             imageDataUrl?: string;
+            scannedAt?: string;
           } | null;
         }>(`/properties/${selectedPropertyId}/bookings/${checkInTarget.id}/id-scan`);
-        if (res?.scan?.imageDataUrl && res.scan.imageDataUrl !== checkInImageDataUrl) {
+        const scanKey = res?.scan?.scannedAt ?? res?.scan?.imageDataUrl ?? null;
+        if (res?.scan?.imageDataUrl && scanKey && scanKey !== lastSyncedScanAtRef.current) {
+          lastSyncedScanAtRef.current = scanKey;
           setCheckInIdType(res.scan.idType === 'PAN' ? 'PAN' : 'AADHAAR');
           setCheckInIdNumber(res.scan.idNumber ?? '');
           setCheckInImageDataUrl(res.scan.imageDataUrl);
@@ -508,12 +518,13 @@ export default function BookingsPage() {
       }
     }, 3000);
     return () => clearInterval(interval);
-  }, [checkInTarget, selectedPropertyId, checkInImageDataUrl]);
+  }, [checkInTarget, selectedPropertyId]);
 
   const handleCheckInFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !checkInTarget) return;
     setError(null);
+    localDesktopUploadRef.current = true;
     setCheckInMobileSynced(false);
     setCheckInManualApproved(false);
     setCheckInNameMatched(null);
@@ -544,19 +555,17 @@ export default function BookingsPage() {
     setError(null);
     try {
       const nameMatchStatus = checkInNameMatched ? 'MATCHED' : 'MANUAL_OVERRIDE';
-      if (!checkInMobileSynced) {
-        await apiFetch(`/properties/${selectedPropertyId}/bookings/${checkInTarget.id}/id-scan`, {
-          method: 'POST',
-          body: JSON.stringify({
-            idType: checkInIdType,
-            idNumber: checkInIdNumber.trim() || undefined,
-            nameMatchStatus,
-            manualApproved: !checkInNameMatched ? checkInManualApproved : false,
-            ocrText: checkInOcrText,
-            imageDataUrl: checkInImageDataUrl,
-          }),
-        });
-      }
+      await apiFetch(`/properties/${selectedPropertyId}/bookings/${checkInTarget.id}/id-scan`, {
+        method: 'POST',
+        body: JSON.stringify({
+          idType: checkInIdType,
+          idNumber: checkInIdNumber.trim() || undefined,
+          nameMatchStatus,
+          manualApproved: !checkInNameMatched ? checkInManualApproved : false,
+          ocrText: checkInOcrText,
+          imageDataUrl: checkInImageDataUrl,
+        }),
+      });
       await apiFetch(`/properties/${selectedPropertyId}/bookings/${checkInTarget.id}/check-in`, {
         method: 'POST',
         body: JSON.stringify({

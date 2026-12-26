@@ -677,6 +677,14 @@ export class BookingsService {
   }
 
   async getIdScan(organizationId: string, propertyId: string, bookingId: string) {
+    const booking = await this.prisma.booking.findFirst({
+      where: { id: bookingId, organizationId, propertyId },
+      select: { id: true },
+    });
+    if (!booking) {
+      throw new NotFoundException('Booking not found in this property');
+    }
+
     const log = await this.prisma.auditLog.findFirst({
       where: {
         organizationId,
@@ -706,6 +714,36 @@ export class BookingsService {
   ) {
     const now = new Date();
     let roomNumberForEvent = '';
+
+    // Enforce Guest ID Scan verification server-side before check-in
+    const latestScan = await this.prisma.auditLog.findFirst({
+      where: {
+        organizationId,
+        propertyId,
+        entityType: 'Booking',
+        entityId: bookingId,
+        action: 'BOOKING_ID_SCANNED',
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { metadata: true },
+    });
+    const scanMeta = (latestScan?.metadata ?? null) as {
+      nameMatchStatus?: string;
+      manualApproved?: boolean;
+    } | null;
+
+    const bodyApproved =
+      Boolean(idVerification?.idType) &&
+      (idVerification?.nameMatchStatus === 'MATCHED' || Boolean(idVerification?.manualApproved));
+    const scanApproved =
+      Boolean(scanMeta) &&
+      (scanMeta?.nameMatchStatus === 'MATCHED' || Boolean(scanMeta?.manualApproved));
+
+    if (!latestScan || (!bodyApproved && !scanApproved)) {
+      throw new BadRequestException(
+        'Guest ID scan (Aadhaar/PAN) with name match or manual approval is required before check-in',
+      );
+    }
 
     await runWithLockRetry(async () => {
       const preRead = await this.prisma.booking.findFirst({

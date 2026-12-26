@@ -3,6 +3,7 @@
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { PERMISSION_CODES } from '@hrms/shared';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -43,7 +44,8 @@ interface ReservedBooking {
 function ScanIdContent() {
   const searchParams = useSearchParams();
   const initialBookingId = searchParams.get('bookingId') ?? '';
-  const { selectedPropertyId } = useAuth();
+  const { selectedPropertyId, hasPermission } = useAuth();
+  const canManageBookings = hasPermission(PERMISSION_CODES.ROOM_BOOKING_MANAGE);
 
   const [bookings, setBookings] = useState<ReservedBooking[]>([]);
   const [selectedBookingId, setSelectedBookingId] = useState<string>(initialBookingId);
@@ -62,7 +64,10 @@ function ScanIdContent() {
   const [checkingIn, setCheckingIn] = useState(false);
 
   const loadReservedBookings = useCallback(async () => {
-    if (!selectedPropertyId) return;
+    if (!selectedPropertyId || !canManageBookings) {
+      setLoadingBookings(false);
+      return;
+    }
     setLoadingBookings(true);
     try {
       const data = await apiFetch<ReservedBooking[]>(
@@ -178,6 +183,22 @@ function ScanIdContent() {
 
   if (loadingBookings) {
     return <HotelLoader label="Loading reserved bookings..." />;
+  }
+
+  if (!canManageBookings) {
+    return (
+      <div className="mx-auto max-w-lg rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">
+        You do not have permission to scan guest IDs or manage check-ins.
+      </div>
+    );
+  }
+
+  if (!selectedPropertyId) {
+    return (
+      <div className="mx-auto max-w-lg rounded-2xl border border-[#e3decb] bg-white p-6 text-sm text-[#5c6b5e]">
+        Select a property from the header to scan guest IDs.
+      </div>
+    );
   }
 
   return (

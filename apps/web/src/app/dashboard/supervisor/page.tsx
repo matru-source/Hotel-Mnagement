@@ -26,13 +26,16 @@ export default function RoomSupervisorPage() {
   const [toast, setToast] = useState<string | null>(null);
   const { runLocked, isBusy } = useActionLock();
 
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
   const loadRooms = useCallback(async () => {
     if (!selectedPropertyId) return;
     try {
+      setErrorMsg(null);
       const res = await apiFetch<RoomDto[]>(`/properties/${selectedPropertyId}/rooms`);
       setRooms(res);
-    } catch {
-      // ignore
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : 'Failed to load rooms');
     }
   }, [selectedPropertyId]);
 
@@ -72,10 +75,12 @@ export default function RoomSupervisorPage() {
             notes: notes[roomId] || undefined,
           }),
         });
+        setErrorMsg(null);
         setToast(`Room ${roomNumber} verified and unlocked for Reception.`);
         loadRooms();
       } catch (e) {
-        setToast(e instanceof Error ? e.message : `Failed to verify Room ${roomNumber}`);
+        setToast(null);
+        setErrorMsg(e instanceof Error ? e.message : `Failed to verify Room ${roomNumber}`);
       }
     });
   }
@@ -136,6 +141,11 @@ export default function RoomSupervisorPage() {
         </header>
 
         {/* Mobile-Friendly Search & Filter Bar */}
+        {errorMsg && (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700">
+            {errorMsg}
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <input
             type="search"

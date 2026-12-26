@@ -129,9 +129,10 @@ export default function ProcurementPage() {
         setSelectedSupplierId((prev) => prev || supRes[0].id);
       }
       if (invRes.length) {
-        setPoRows((prev) =>
-          prev.length > 0
-            ? prev
+        setPoRows((prev) => {
+          const validPrev = prev.filter((r) => invRes.some((i) => i.id === r.inventoryItemId));
+          return validPrev.length > 0
+            ? validPrev
             : [
                 {
                   rowId: `row-${Date.now()}`,
@@ -139,8 +140,8 @@ export default function ProcurementPage() {
                   unitCost: String(Number(invRes[0].unitCost)),
                   quantityOrdered: '10',
                 },
-              ],
-        );
+              ];
+        });
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load procurement data');

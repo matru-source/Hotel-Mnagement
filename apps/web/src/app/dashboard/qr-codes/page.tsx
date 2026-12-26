@@ -61,12 +61,10 @@ export default function QrCodesPage() {
       setError(null);
     }
     try {
-      const [tablesData, roomsData, propsData] = await Promise.all([
-        apiFetch<TableDto[]>(`/properties/${selectedPropertyId}/restaurant/tables`),
+      const [roomsData, propsData] = await Promise.all([
         apiFetch<RoomDto[]>(`/properties/${selectedPropertyId}/rooms`),
         apiFetch<Array<{ id: string; name: string }>>('/properties').catch(() => []),
       ]);
-      setTables(tablesData);
       setRooms(roomsData);
       const matched = propsData.find((p) => p.id === selectedPropertyId);
       if (matched?.name) {

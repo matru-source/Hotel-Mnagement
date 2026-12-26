@@ -21,9 +21,11 @@ import { OnlinePaymentRefundService } from './online-payment-refund.service';
 import {
   CancelBookingDto,
   CheckAvailabilityDto,
+  CheckInBookingDto,
   CheckOutBookingDto,
   CreateBookingDto,
   PostRoomNightChargeDto,
+  SaveIdScanDto,
   UpdateBookingDto,
 } from './dto/booking.dto';
 
@@ -113,15 +115,7 @@ export class BookingsController {
     @CurrentUser() user: JwtUserPayload,
     @Param('propertyId', ParseUUIDPipe) propertyId: string,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body()
-    body: {
-      idType: 'AADHAAR' | 'PAN';
-      idNumber?: string;
-      nameMatchStatus: 'MATCHED' | 'MISMATCH' | 'MANUAL_OVERRIDE';
-      manualApproved?: boolean;
-      ocrText?: string;
-      imageDataUrl: string;
-    },
+    @Body() body: SaveIdScanDto,
   ) {
     return this.bookingsService.saveIdScan(
       user.organizationId,
@@ -139,13 +133,7 @@ export class BookingsController {
     @CurrentUser() user: JwtUserPayload,
     @Param('propertyId', ParseUUIDPipe) propertyId: string,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body()
-    body?: {
-      idType?: string;
-      idNumber?: string;
-      nameMatchStatus?: string;
-      manualApproved?: boolean;
-    },
+    @Body() body: CheckInBookingDto,
   ) {
     return this.bookingsService.checkIn(user.organizationId, propertyId, id, user.sub, body);
   }

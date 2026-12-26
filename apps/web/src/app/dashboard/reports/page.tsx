@@ -129,16 +129,41 @@ export default function AdminReportsPage() {
     (val?: string | null) => {
       if (!hasDateFilter) return true;
       if (!val) return false;
-      const d = new Date(val);
-      if (Number.isNaN(d.getTime())) return false;
-      const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      const ymd = `${ym}-${String(d.getDate()).padStart(2, '0')}`;
+      let ym: string;
+      let ymd: string;
+      if (/^\d{4}-\d{2}-\d{2}(T00:00:00(\.000)?Z)?$/.test(val)) {
+        ymd = val.slice(0, 10);
+        ym = ymd.slice(0, 7);
+      } else {
+        const d = new Date(val);
+        if (Number.isNaN(d.getTime())) return false;
+        ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        ymd = `${ym}-${String(d.getDate()).padStart(2, '0')}`;
+      }
       if (selectedMonths.length > 0 && !selectedMonths.includes(ym)) return false;
       if (fromDate && ymd < fromDate) return false;
       if (toDate && ymd > toDate) return false;
       return true;
     },
     [hasDateFilter, selectedMonths, fromDate, toDate],
+  );
+
+  const bookingOverlapsDateFilter = useCallback(
+    (b: any) => {
+      if (!hasDateFilter) return true;
+      const inYmd = b?.checkInDate ? String(b.checkInDate).slice(0, 10) : '';
+      const outYmd = b?.checkOutDate ? String(b.checkOutDate).slice(0, 10) : inYmd;
+      if (!inYmd) return matchesDateFilter(b?.createdAt);
+      if (selectedMonths.length > 0) {
+        const inYm = inYmd.slice(0, 7);
+        const outYm = outYmd.slice(0, 7);
+        if (!selectedMonths.includes(inYm) && !selectedMonths.includes(outYm)) return false;
+      }
+      if (fromDate && outYmd < fromDate) return false;
+      if (toDate && inYmd > toDate) return false;
+      return true;
+    },
+    [hasDateFilter, selectedMonths, fromDate, toDate, matchesDateFilter],
   );
 
   function downloadCsvFile(filename: string, rows: Array<Record<string, unknown>>) {
@@ -155,33 +180,39 @@ export default function AdminReportsPage() {
   function exportCsv() {
     let rows: Array<Record<string, unknown>> = [];
     if (tab === 'revenue' && rev) {
-      rows = (rev.recentFoodBills || []).map((b: any) => ({
-        OrderNumber: b.orderNumber,
-        Source: b.source,
-        Subtotal: b.subtotal,
-        Tax: b.taxAmount,
-        Total: b.totalAmount,
-        PaymentMode: b.paymentMode,
-        PaymentStatus: b.paymentStatus,
-      }));
+      rows = (rev.recentFoodBills || [])
+        .filter((b: any) => matchesDateFilter(b.createdAt))
+        .map((b: any) => ({
+          OrderNumber: b.orderNumber,
+          Source: b.source,
+          Subtotal: b.subtotal,
+          Tax: b.taxAmount,
+          Total: b.totalAmount,
+          PaymentMode: b.paymentMode,
+          PaymentStatus: b.paymentStatus,
+        }));
     } else if (tab === 'occupancy' && occ) {
-      rows = (occ.bookings || []).map((b: any) => ({
-        BookingNumber: b.bookingNumber,
-        Room: b.room?.roomNumber,
-        Guest: `${b.guest?.firstName || ''} ${b.guest?.lastName || ''}`.trim(),
-        Status: b.status,
-        LateCheckoutApplied: b.lateCheckoutApplied,
-        ExtendedNights: b.extendedNights,
-      }));
+      rows = (occ.bookings || [])
+        .filter((b: any) => bookingOverlapsDateFilter(b))
+        .map((b: any) => ({
+          BookingNumber: b.bookingNumber,
+          Room: b.room?.roomNumber,
+          Guest: `${b.guest?.firstName || ''} ${b.guest?.lastName || ''}`.trim(),
+          Status: b.status,
+          LateCheckoutApplied: b.lateCheckoutApplied,
+          ExtendedNights: b.extendedNights,
+        }));
     } else if (tab === 'kitchen' && kit) {
-      rows = (kit.cancellations || []).map((c: any) => ({
-        OrderNumber: c.foodOrder?.orderNumber,
-        Reason: c.reason,
-        Status: c.status,
-        ReviewedBy: c.reviewedBy
-          ? `${c.reviewedBy.firstName} ${c.reviewedBy.lastName}`
-          : 'Pending',
-      }));
+      rows = (kit.cancellations || [])
+        .filter((c: any) => matchesDateFilter(c.createdAt))
+        .map((c: any) => ({
+          OrderNumber: c.foodOrder?.orderNumber,
+          Reason: c.reason,
+          Status: c.status,
+          ReviewedBy: c.reviewedBy
+            ? `${c.reviewedBy.firstName} ${c.reviewedBy.lastName}`
+            : 'Pending',
+        }));
     } else if (tab === 'procurement' && kit) {
       rows = invItems.map((i: any) => ({
         ItemName: i.name,
@@ -460,12 +491,25 @@ export default function AdminReportsPage() {
           const fBills = (rev.recentFoodBills || []).filter((b: any) =>
             matchesDateFilter(b.createdAt),
           );
+          const fRoomFolioItems = (rev.roomFolioItems || []).filter((i: any) =>
+            matchesDateFilter(i.serviceDate || i.postedAt || i.createdAt),
+          );
           const fBookings = (occ?.bookings || []).filter((b: any) =>
             matchesDateFilter(b.checkInDate || b.createdAt),
           );
           const fPayments = (rev.recentPayments || []).filter((p: any) =>
             matchesDateFilter(p.paidAt || p.createdAt),
           );
+          const getBookingNights = (b: any) => {
+            if (b.checkInDate && b.checkOutDate) {
+              const diff = Math.round(
+                (new Date(b.checkOutDate).getTime() - new Date(b.checkInDate).getTime()) /
+                  86400000,
+              );
+              return Math.max(1, diff) + Number(b.extendedNights || 0);
+            }
+            return Math.max(1, Number(b.nights || 1));
+          };
           const allFoodGst = (rev.recentFoodBills || []).reduce(
             (s: number, b: any) => s + Number(b.taxAmount || 0),
             0,
@@ -485,13 +529,15 @@ export default function AdminReportsPage() {
             ? displayKitchenTableRev + displayRoomFoodRev
             : Number(rev.summary.restaurantRevenue || 0);
           const displayRoomRev = hasDateFilter
-            ? fBookings
-                .filter((b: any) => b.status !== 'CANCELLED')
-                .reduce(
-                  (s: number, b: any) =>
-                    s + Number(b.nightlyRate || 0) * Math.max(1, Number(b.nights || 1)),
-                  0,
-                )
+            ? rev.roomFolioItems
+              ? fRoomFolioItems.reduce((s: number, i: any) => s + Number(i.totalAmount || 0), 0)
+              : fBookings
+                  .filter((b: any) => b.status !== 'CANCELLED')
+                  .reduce(
+                    (s: number, b: any) =>
+                      s + Number(b.nightlyRate || 0) * getBookingNights(b),
+                    0,
+                  )
             : Number(rev.summary.roomRevenue || 0);
           const displayTotalRev = hasDateFilter
             ? displayRoomRev + displayRestaurantRev
@@ -607,9 +653,8 @@ export default function AdminReportsPage() {
                 safeRoomRevPage * PAGE_SIZE,
               );
               const getRoomRevAmount = (b: any) => {
-                const nights = Math.max(1, Number(b.nights || 1));
                 const rate = Number(b.nightlyRate || 0);
-                return rate * nights;
+                return rate * getBookingNights(b);
               };
               return (
                 <div className="rounded-2xl bg-light-surface border border-light-outline-variant p-5 space-y-3">
@@ -896,7 +941,7 @@ export default function AdminReportsPage() {
         {/* REPORT 2: OCCUPANCY & HOUSEKEEPING */}
         {tab === 'occupancy' && occ && (() => {
           const fOccBookings = (occ.bookings || []).filter((b: any) =>
-            matchesDateFilter(b.checkInDate || b.createdAt),
+            bookingOverlapsDateFilter(b),
           );
           const occLateCount = hasDateFilter
             ? fOccBookings.filter((b: any) => b.lateCheckoutApplied).length
@@ -1194,13 +1239,18 @@ export default function AdminReportsPage() {
               <h2 className="font-headline text-lg font-semibold mb-3">
                 Orders by Source (Room QR vs Waiter Direct Table Orders)
               </h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 font-mono text-sm">
+              <div className={`grid grid-cols-1 ${kpiTableQr > 0 ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-4 font-mono text-sm`}>
                 <div className="p-3 rounded-xl bg-light-surface-container-low">
                   Room QR: {kpiRoomQr}
                 </div>
                 <div className="p-3 rounded-xl bg-light-surface-container-low">
                   Waiter Direct (Tables): {kpiWaiter}
                 </div>
+                {kpiTableQr > 0 && (
+                  <div className="p-3 rounded-xl bg-light-surface-container-low">
+                    Table QR (Legacy): {kpiTableQr}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1389,9 +1439,8 @@ export default function AdminReportsPage() {
                 .reduce((s: number, p: any) => s + Number(p.totalAmount || 0), 0)
             : Number(kit.summary.procurementSpend || 0);
           const kpiPoTotal = fPosForKpi.length;
-          const fInvItems = invItems.filter((i: any) =>
-            matchesDateFilter(i.updatedAt || i.createdAt),
-          );
+          // Live warehouse stock valuation & low-stock alerts always reflect current inventory
+          const fInvItems = invItems;
           const totalStockValuation = fInvItems.reduce(
             (sum, i) => sum + Number(i.currentStock) * Number(i.unitCost),
             0,

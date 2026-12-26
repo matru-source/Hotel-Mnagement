@@ -139,7 +139,7 @@ export class ProcurementService {
         data: {
           organizationId: user.organizationId,
           propertyId,
-          poNumber: `PO-${Date.now().toString().slice(-6)}`,
+          poNumber: `PO-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`,
           supplierId: dto.supplierId,
           category: dto.category as ProcurementCategory,
           status: PurchaseOrderStatus.PENDING_ADMIN_APPROVAL,
@@ -355,40 +355,59 @@ export class ProcurementService {
       throw new BadRequestException('Only Procurement or Admin can record stock verification.');
     }
 
-    const item = await this.prisma.inventoryItem.findFirst({
-      where: { id: itemId, propertyId },
-    });
-    if (!item) {
-      throw new NotFoundException('Inventory item not found');
-    }
-
-    const previousStock = Number(item.currentStock);
     const newStock = Number(qty.toFixed(2));
-    const wastage = Number((previousStock - newStock).toFixed(2));
-    const cleanReason =
-      (reason || '').trim() ||
-      (wastage > 0 ? 'Physical Stock Audit (Wastage)' : 'Physical Stock Audit');
 
-    const updated = await this.prisma.inventoryItem.update({
-      where: { id: item.id },
-      data: { currentStock: newStock },
-    });
+    const { updated, previousStock, wastage, cleanReason } = await this.prisma.$transaction(
+      async (tx) => {
+        const item = await tx.inventoryItem.findFirst({
+          where: { id: itemId, propertyId },
+        });
+        if (!item) {
+          throw new NotFoundException('Inventory item not found');
+        }
+        const prev = Number(item.currentStock);
+        const diff = Number((prev - newStock).toFixed(2));
+        const reasonText =
+          (reason || '').trim() ||
+          (diff > 0 ? 'Physical Stock Audit (Wastage)' : 'Physical Stock Audit');
+
+        const upd = await tx.inventoryItem.update({
+          where: { id: item.id },
+          data: { currentStock: newStock },
+        });
+
+        if (diff !== 0) {
+          await tx.stockMovement.create({
+            data: {
+              organizationId: item.organizationId,
+              propertyId,
+              inventoryItemId: item.id,
+              quantityDelta: -diff,
+              reason: `${diff > 0 ? 'Verification Wastage' : 'Verification Surplus'}: ${reasonText}`.slice(0, 255),
+              createdByUserId: user.sub,
+            },
+          });
+        }
+
+        return { updated: upd, previousStock: prev, wastage: diff, cleanReason: reasonText };
+      },
+    );
 
     await this.audit.log({
-      organizationId: item.organizationId,
+      organizationId: updated.organizationId,
       propertyId,
       actorUserId: user.sub,
       action: 'INVENTORY_VERIFICATION_RECORDED',
       entityType: 'InventoryItem',
-      entityId: item.id,
+      entityId: updated.id,
       metadata: {
-        itemName: item.name,
-        sku: item.sku,
-        category: item.category,
+        itemName: updated.name,
+        sku: updated.sku,
+        category: updated.category,
         quantity: Math.abs(wastage),
         wastage,
         verifiedQty: newStock,
-        unit: item.unit,
+        unit: updated.unit,
         reason: cleanReason,
         previousStock,
         newStock,
@@ -495,99 +514,120 @@ export class ProcurementService {
     orderId: string,
     actorUserId?: string,
   ) {
-    const alreadyDeducted = await this.prisma.auditLog.findFirst({
-      where: {
-        propertyId,
-        action: 'INVENTORY_AUTO_SOP_DEDUCTED',
-        entityId: orderId,
-      },
-      select: { id: true },
-    });
-    if (alreadyDeducted) return { deducted: false, reason: 'already_deducted' };
+    return this.prisma.$transaction(async (tx) => {
+      const alreadyDeducted = await tx.auditLog.findFirst({
+        where: {
+          propertyId,
+          action: 'INVENTORY_AUTO_SOP_DEDUCTED',
+          entityId: orderId,
+        },
+        select: { id: true },
+      });
+      if (alreadyDeducted) return { deducted: false, reason: 'already_deducted' };
 
-    const order = await this.prisma.foodOrder.findFirst({
-      where: { id: orderId, propertyId },
-      include: { items: true },
-    });
-    if (!order || !order.items.length) return { deducted: false, reason: 'no_items' };
+      const order = await tx.foodOrder.findFirst({
+        where: { id: orderId, propertyId },
+        include: { items: true },
+      });
+      if (!order || !order.items.length) return { deducted: false, reason: 'no_items' };
 
-    const { sops } = await this.listMenuSops(propertyId);
-    const totalDeductions = new Map<string, { qty: number; dishes: string[] }>();
+      const { sops } = await this.listMenuSops(propertyId);
+      const totalDeductions = new Map<string, { qty: number; dishes: string[] }>();
 
-    for (const item of order.items) {
-      const recipe = sops[item.menuItemId];
-      if (!recipe || recipe.length === 0) continue;
-      for (const ing of recipe) {
-        const deductQty = Number((ing.quantityPerUnit * item.quantity).toFixed(3));
-        if (deductQty <= 0) continue;
-        const prev = totalDeductions.get(ing.inventoryItemId);
-        const dishLabel = `${item.quantity}x ${item.itemName}`;
-        if (prev) {
-          prev.qty = Number((prev.qty + deductQty).toFixed(3));
-          if (!prev.dishes.includes(dishLabel)) prev.dishes.push(dishLabel);
-        } else {
-          totalDeductions.set(ing.inventoryItemId, { qty: deductQty, dishes: [dishLabel] });
+      for (const item of order.items) {
+        const recipe = sops[item.menuItemId];
+        if (!recipe || recipe.length === 0) continue;
+        for (const ing of recipe) {
+          const deductQty = Number((ing.quantityPerUnit * item.quantity).toFixed(3));
+          if (deductQty <= 0) continue;
+          const prev = totalDeductions.get(ing.inventoryItemId);
+          const dishLabel = `${item.quantity}x ${item.itemName}`;
+          if (prev) {
+            prev.qty = Number((prev.qty + deductQty).toFixed(3));
+            if (!prev.dishes.includes(dishLabel)) prev.dishes.push(dishLabel);
+          } else {
+            totalDeductions.set(ing.inventoryItemId, { qty: deductQty, dishes: [dishLabel] });
+          }
         }
       }
-    }
 
-    if (totalDeductions.size === 0) return { deducted: false, reason: 'no_sop_mapped' };
+      if (totalDeductions.size === 0) return { deducted: false, reason: 'no_sop_mapped' };
 
-    const deductedItems: Array<{ itemId: string; itemName: string; deducted: number }> = [];
-    for (const [inventoryItemId, info] of totalDeductions.entries()) {
-      const inv = await this.prisma.inventoryItem.findFirst({
-        where: { id: inventoryItemId, propertyId },
-      });
-      if (!inv) continue;
+      const deductedItems: Array<{ itemId: string; itemName: string; deducted: number }> = [];
+      for (const [inventoryItemId, info] of totalDeductions.entries()) {
+        const inv = await tx.inventoryItem.findFirst({
+          where: { id: inventoryItemId, propertyId },
+        });
+        if (!inv) continue;
 
-      const previousStock = Number(inv.currentStock);
-      const actualDeducted = Math.min(previousStock, info.qty);
-      const newStock = Math.max(0, Number((previousStock - info.qty).toFixed(2)));
+        const previousStock = Number(inv.currentStock);
+        const actualDeducted = Math.min(previousStock, info.qty);
+        const newStock = Math.max(0, Number((previousStock - info.qty).toFixed(2)));
 
-      await this.prisma.inventoryItem.update({
-        where: { id: inv.id },
-        data: { currentStock: newStock },
-      });
+        await tx.inventoryItem.update({
+          where: { id: inv.id },
+          data: { currentStock: newStock },
+        });
 
-      await this.audit.log({
-        organizationId: inv.organizationId,
-        propertyId,
-        actorUserId: actorUserId || null,
-        action: 'INVENTORY_USAGE_RECORDED',
-        entityType: 'InventoryItem',
-        entityId: inv.id,
-        metadata: {
+        if (actualDeducted > 0 && (actorUserId || order.createdByUserId)) {
+          await tx.stockMovement.create({
+            data: {
+              organizationId: inv.organizationId,
+              propertyId,
+              inventoryItemId: inv.id,
+              quantityDelta: -Number(actualDeducted.toFixed(2)),
+              reason: `Auto SOP: ${order.orderNumber} (${info.dishes.join(', ')})`.slice(0, 255),
+              createdByUserId: (actorUserId || order.createdByUserId)!,
+            },
+          });
+        }
+
+        await this.audit.log(
+          {
+            organizationId: inv.organizationId,
+            propertyId,
+            actorUserId: actorUserId || null,
+            action: 'INVENTORY_USAGE_RECORDED',
+            entityType: 'InventoryItem',
+            entityId: inv.id,
+            metadata: {
+              itemName: inv.name,
+              sku: inv.sku,
+              category: inv.category,
+              quantity: Number(actualDeducted.toFixed(2)),
+              unit: inv.unit,
+              reason: `Auto SOP: ${order.orderNumber} (${info.dishes.join(', ')})`,
+              previousStock,
+              newStock,
+            },
+          },
+          tx,
+        );
+
+        deductedItems.push({
+          itemId: inv.id,
           itemName: inv.name,
-          sku: inv.sku,
-          category: inv.category,
-          quantity: Number(actualDeducted.toFixed(2)),
-          unit: inv.unit,
-          reason: `Auto SOP: ${order.orderNumber} (${info.dishes.join(', ')})`,
-          previousStock,
-          newStock,
+          deducted: Number(actualDeducted.toFixed(2)),
+        });
+      }
+
+      await this.audit.log(
+        {
+          organizationId: order.organizationId,
+          propertyId,
+          actorUserId: actorUserId || null,
+          action: 'INVENTORY_AUTO_SOP_DEDUCTED',
+          entityType: 'FoodOrder',
+          entityId: order.id,
+          metadata: {
+            orderNumber: order.orderNumber,
+            deductedItems,
+          },
         },
-      });
+        tx,
+      );
 
-      deductedItems.push({
-        itemId: inv.id,
-        itemName: inv.name,
-        deducted: Number(actualDeducted.toFixed(2)),
-      });
-    }
-
-    await this.audit.log({
-      organizationId: order.organizationId,
-      propertyId,
-      actorUserId: actorUserId || null,
-      action: 'INVENTORY_AUTO_SOP_DEDUCTED',
-      entityType: 'FoodOrder',
-      entityId: order.id,
-      metadata: {
-        orderNumber: order.orderNumber,
-        deductedItems,
-      },
+      return { deducted: true, deductedItems };
     });
-
-    return { deducted: true, deductedItems };
   }
 }

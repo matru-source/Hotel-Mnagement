@@ -136,13 +136,13 @@ export default function WaiterPage() {
   const readyOrders = sortOrders(orders.filter((o) => o.status === 'READY'));
 
   return (
-    <div className="max-w-7xl mx-auto space-y-5">
+    <div className={`max-w-7xl mx-auto space-y-5 ${tab === 'direct' ? 'pb-24 sm:pb-8' : ''}`}>
         <header className="flex flex-col gap-3 border-b border-light-outline-variant pb-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="font-headline text-2xl font-semibold">Waiter Service</h1>
               <p className="font-mono text-xs text-light-on-surface-variant">
-                THE CEDAR DINING ROOM Â· BILLING AT KITCHEN COUNTER
+                THE CEDAR DINING ROOM · BILLING AT KITCHEN COUNTER
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -353,11 +353,11 @@ export default function WaiterPage() {
                 </div>
                 <button
                   type="button"
-                  disabled={totalItems === 0 || isBusy('send-direct')}
+                  disabled={totalItems === 0 || isBusy('direct-order')}
                   onClick={sendDirectOrder}
                   className="min-h-[46px] px-6 rounded-full bg-light-primary text-light-on-primary text-sm font-semibold transition-opacity disabled:opacity-40 disabled:cursor-not-allowed active:scale-95"
                 >
-                  {isBusy('send-direct') ? 'Sending...' : 'Send to Kitchen'}
+                  {isBusy('direct-order') ? 'Sending...' : 'Send to Kitchen'}
                 </button>
               </div>
             </div>

@@ -166,7 +166,7 @@ function CheckoutContent() {
   };
 
   const backHref = roomTypeId
-    ? `/rooms/${roomTypeId}?checkIn=${encodeURIComponent(checkIn)}&checkOut=${encodeURIComponent(checkOut)}&adults=${adults}&children=${children}&rooms=${rooms}${propertyId ? `&propertyId=${encodeURIComponent(propertyId)}` : ''}`
+    ? `/rooms/${roomTypeId}?checkIn=${encodeURIComponent(checkIn)}&checkOut=${encodeURIComponent(checkOut)}&adults=${adults}&children=${children}&rooms=${rooms}${propertyId ? `&propertyId=${encodeURIComponent(propertyId)}` : ''}${meals ? `&meals=${encodeURIComponent(meals)}` : ''}`
     : '/rooms';
 
   return (

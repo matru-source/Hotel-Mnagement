@@ -107,7 +107,7 @@ function RoomDetailContent() {
 
       <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
         <Link
-          href={`/rooms?checkIn=${encodeURIComponent(checkIn)}&checkOut=${encodeURIComponent(checkOut)}&adults=${adults}&children=${children}&rooms=${rooms}${property?.id ? `&propertyId=${encodeURIComponent(property.id)}` : ''}`}
+          href={`/rooms?checkIn=${encodeURIComponent(checkIn)}&checkOut=${encodeURIComponent(checkOut)}&adults=${adults}&children=${children}&rooms=${rooms}${property?.id ? `&propertyId=${encodeURIComponent(property.id)}` : ''}${meals ? `&meals=${encodeURIComponent(meals)}` : ''}`}
           className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-800 hover:underline"
         >
           <ArrowLeft className="h-4 w-4" />

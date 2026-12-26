@@ -185,6 +185,59 @@ export class AdminSuiteService {
             cancelledAt: new Date(),
           },
         });
+
+        // Restore any inventory stock that was auto-deducted via SOP when this order was confirmed
+        const sopLog = await tx.auditLog.findFirst({
+          where: {
+            propertyId,
+            action: 'INVENTORY_AUTO_SOP_DEDUCTED',
+            entityId: req.foodOrderId,
+          },
+          select: { metadata: true },
+        });
+        const deductedItems =
+          ((sopLog?.metadata as any)?.deductedItems as Array<{
+            itemId: string;
+            itemName: string;
+            deducted: number;
+          }>) || [];
+
+        if (deductedItems.length > 0) {
+          for (const d of deductedItems) {
+            if (!d.itemId || Number(d.deducted) <= 0) continue;
+            const inv = await tx.inventoryItem.findFirst({
+              where: { id: d.itemId, propertyId },
+            });
+            if (!inv) continue;
+            const nextStock = Number((Number(inv.currentStock) + Number(d.deducted)).toFixed(2));
+            await tx.inventoryItem.update({
+              where: { id: inv.id },
+              data: { currentStock: nextStock },
+            });
+            await tx.stockMovement.create({
+              data: {
+                organizationId: inv.organizationId,
+                propertyId,
+                inventoryItemId: inv.id,
+                quantityDelta: Number(d.deducted),
+                reason: `Auto SOP Restored (Cancelled Order ${req.foodOrderId})`.slice(0, 255),
+                createdByUserId: user.sub,
+              },
+            });
+          }
+          await this.audit.log(
+            {
+              organizationId: user.organizationId,
+              propertyId,
+              actorUserId: user.sub,
+              action: 'INVENTORY_AUTO_SOP_RESTORED',
+              entityType: 'FoodOrder',
+              entityId: req.foodOrderId,
+              metadata: { restoredItems: deductedItems },
+            },
+            tx,
+          );
+        }
       }
 
       return updatedReq;
@@ -384,7 +437,7 @@ export class AdminSuiteService {
     const [settings, payments, foodOrders, folioItems] = await Promise.all([
       this.prisma.propertySettings.findUnique({ where: { propertyId } }),
       this.prisma.payment.findMany({
-        where: { propertyId },
+        where: { propertyId, status: 'COMPLETED', transactionType: 'PAYMENT' },
         include: { folio: { select: { folioNumber: true } } },
         orderBy: { paidAt: 'desc' },
       }),
@@ -433,6 +486,11 @@ export class AdminSuiteService {
         totalGstCollected: Number((foodGstCollected + estimatedRoomGst).toFixed(2)),
       },
       paymentBreakdown,
+      roomFolioItems: folioItems.filter(
+        (i) =>
+          i.sourceType === FolioChargeSource.ROOM_NIGHT ||
+          i.sourceType === FolioChargeSource.LATE_CHECKOUT_DAY2,
+      ),
       recentPayments: payments,
       recentFoodBills: foodOrders,
     };
