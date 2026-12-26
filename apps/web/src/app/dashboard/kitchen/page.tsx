@@ -734,6 +734,20 @@ export default function KitchenDisplayAndBillingPage() {
                               <span className="font-mono text-xs text-dark-primary font-semibold">
                                 {grp.orders.length} {grp.orders.length === 1 ? 'Order' : 'Orders'} Merged
                               </span>
+                              {(() => {
+                                const pendingCount = grp.orders.filter(
+                                  (o) => o.status !== 'DELIVERED',
+                                ).length;
+                                return pendingCount === 0 ? (
+                                  <span className="px-2 py-0.5 rounded-full bg-emerald-900/50 text-emerald-300 font-mono text-[10px] font-semibold">
+                                    All Delivered
+                                  </span>
+                                ) : (
+                                  <span className="px-2 py-0.5 rounded-full bg-amber-900/50 text-amber-300 font-mono text-[10px] font-semibold">
+                                    {pendingCount} Pending Delivery
+                                  </span>
+                                );
+                              })()}
                             </div>
                             <p className="text-xs text-dark-on-surface-variant">
                               {summaryText}
@@ -1033,38 +1047,58 @@ export default function KitchenDisplayAndBillingPage() {
                   )}
 
                   {/* Cash / UPI / Card / Online Settlement */}
-                  {!isGroupPaid && (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 print:hidden">
-                    <button
-                      type="button"
-                      onClick={() => settleMergedOrders(activeOrders, 'CASH')}
-                      className="py-2 rounded-xl bg-dark-surface-container border border-dark-outline-variant text-xs font-semibold hover:border-dark-primary"
-                    >
-                      Enter Cash
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => settleMergedOrders(activeOrders, 'UPI')}
-                      className="py-2 rounded-xl bg-dark-surface-container border border-dark-outline-variant text-xs font-semibold hover:border-dark-primary"
-                    >
-                      UPI / QR
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => settleMergedOrders(activeOrders, 'CARD')}
-                      className="py-2 rounded-xl bg-dark-surface-container border border-dark-outline-variant text-xs font-semibold hover:border-dark-primary"
-                    >
-                      Card
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => settleMergedOrders(activeOrders, 'ONLINE')}
-                      className="py-2 rounded-xl bg-dark-surface-container border border-dark-outline-variant text-xs font-semibold hover:border-dark-primary"
-                    >
-                      Confirm Online
-                    </button>
-                  </div>
-                  )}
+                  {!isGroupPaid && (() => {
+                    const undelivered = activeOrders.filter((o) => o.status !== 'DELIVERED');
+                    const settlementLocked = undelivered.length > 0;
+                    return (
+                      <div className="space-y-2.5 print:hidden">
+                        {settlementLocked && (
+                          <div className="rounded-xl border border-amber-500/40 bg-amber-950/40 px-3.5 py-2.5 text-xs text-amber-200">
+                            <span className="font-semibold">Settlement locked:</span>{' '}
+                            {undelivered.length} order(s) not yet delivered (
+                            {undelivered
+                              .map((o) => `${o.orderNumber}: ${o.status.replace(/_/g, ' ')}`)
+                              .join(', ')}
+                            ). Mark delivered in KDS/Waiter before collecting payment.
+                          </div>
+                        )}
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          <button
+                            type="button"
+                            disabled={settlementLocked}
+                            onClick={() => settleMergedOrders(activeOrders, 'CASH')}
+                            className="py-2 rounded-xl bg-dark-surface-container border border-dark-outline-variant text-xs font-semibold hover:border-dark-primary disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            Enter Cash
+                          </button>
+                          <button
+                            type="button"
+                            disabled={settlementLocked}
+                            onClick={() => settleMergedOrders(activeOrders, 'UPI')}
+                            className="py-2 rounded-xl bg-dark-surface-container border border-dark-outline-variant text-xs font-semibold hover:border-dark-primary disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            UPI / QR
+                          </button>
+                          <button
+                            type="button"
+                            disabled={settlementLocked}
+                            onClick={() => settleMergedOrders(activeOrders, 'CARD')}
+                            className="py-2 rounded-xl bg-dark-surface-container border border-dark-outline-variant text-xs font-semibold hover:border-dark-primary disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            Card
+                          </button>
+                          <button
+                            type="button"
+                            disabled={settlementLocked}
+                            onClick={() => settleMergedOrders(activeOrders, 'ONLINE')}
+                            className="py-2 rounded-xl bg-dark-surface-container border border-dark-outline-variant text-xs font-semibold hover:border-dark-primary disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            Confirm Online
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   <button
                     type="button"

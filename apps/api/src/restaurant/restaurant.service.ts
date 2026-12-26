@@ -812,6 +812,11 @@ export class RestaurantService {
     ) {
       throw new BadRequestException(`Cannot settle order in ${order.status} status`);
     }
+    if (order.status !== FoodOrderStatus.DELIVERED) {
+      throw new BadRequestException(
+        `Order ${order.orderNumber} must be DELIVERED before counter settlement (current: ${order.status})`,
+      );
+    }
 
     const rawSubtotal = Number(order.subtotal);
     const rawVal = Number(dto.discountValue || 0);
