@@ -48,12 +48,24 @@ function ScanIdContent() {
   const canManageBookings = hasPermission(PERMISSION_CODES.ROOM_BOOKING_MANAGE);
 
   const [bookings, setBookings] = useState<ReservedBooking[]>([]);
-  const [selectedBookingId, setSelectedBookingId] = useState<string>(initialBookingId);
+  const [selectedBookingId, setSelectedBookingId] = useState<string>(() => {
+    if (initialBookingId) return initialBookingId;
+    if (typeof window !== 'undefined') {
+      return sessionStorage.getItem('scanId_bookingId') ?? '';
+    }
+    return '';
+  });
   const [loadingBookings, setLoadingBookings] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  const [idType, setIdType] = useState<'AADHAAR' | 'PAN'>('AADHAAR');
+  const [idType, setIdType] = useState<'AADHAAR' | 'PAN'>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = sessionStorage.getItem('scanId_idType');
+      if (saved === 'PAN' || saved === 'AADHAAR') return saved;
+    }
+    return 'AADHAAR';
+  });
   const [idNumber, setIdNumber] = useState('');
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
   const [ocrLoading, setOcrLoading] = useState(false);
@@ -85,6 +97,18 @@ function ScanIdContent() {
       setLoadingBookings(false);
     }
   }, [selectedPropertyId, initialBookingId, selectedBookingId]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && selectedBookingId) {
+      sessionStorage.setItem('scanId_bookingId', selectedBookingId);
+    }
+  }, [selectedBookingId]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      sessionStorage.setItem('scanId_idType', idType);
+    }
+  }, [idType]);
 
   useEffect(() => {
     void loadReservedBookings();

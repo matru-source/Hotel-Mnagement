@@ -14,16 +14,18 @@ export interface IdOcrResult {
  */
 export async function compressImageToDataUrl(
   file: File,
-  maxWidth = 850,
-  quality = 0.72,
+  maxWidth = 650,
+  quality = 0.65,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Failed to read image file'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Invalid image format'));
-      img.onload = () => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Invalid image format'));
+    };
+    img.onload = () => {
+      try {
         const scale = img.width > maxWidth ? maxWidth / img.width : 1;
         const width = Math.round(img.width * scale);
         const height = Math.round(img.height * scale);
@@ -33,15 +35,20 @@ export async function compressImageToDataUrl(
         canvas.height = height;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          resolve(String(reader.result));
+          URL.revokeObjectURL(objectUrl);
+          reject(new Error('Canvas context unavailable'));
           return;
         }
         ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', quality));
-      };
-      img.src = String(reader.result);
+        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+        URL.revokeObjectURL(objectUrl);
+        resolve(dataUrl);
+      } catch (err) {
+        URL.revokeObjectURL(objectUrl);
+        reject(err);
+      }
     };
-    reader.readAsDataURL(file);
+    img.src = objectUrl;
   });
 }
 
@@ -126,20 +133,34 @@ export async function runIdOcrAndMatch(
   guestFullName: string,
   idType: 'AADHAAR' | 'PAN',
 ): Promise<IdOcrResult> {
-  const Tesseract = await import('tesseract.js');
-  const result = await Tesseract.recognize(imageDataUrl, 'eng');
-  const ocrText = result?.data?.text ?? '';
-  const { matched, matchedTokens, expectedTokens } = matchGuestNameAgainstOcr(
-    ocrText,
-    guestFullName,
-  );
-  const detectedIdNumber = detectIdNumberFromOcr(ocrText, idType);
+  try {
+    const Tesseract = await import('tesseract.js');
+    const ocrPromise = Tesseract.recognize(imageDataUrl, 'eng');
+    const timeoutPromise = new Promise<null>((resolve) =>
+      setTimeout(() => resolve(null), 15000),
+    );
+    const result = await Promise.race([ocrPromise, timeoutPromise]);
+    const ocrText = result?.data?.text ?? '';
+    const { matched, matchedTokens, expectedTokens } = matchGuestNameAgainstOcr(
+      ocrText,
+      guestFullName,
+    );
+    const detectedIdNumber = detectIdNumberFromOcr(ocrText, idType);
 
-  return {
-    ocrText,
-    matched,
-    matchedTokens,
-    expectedTokens,
-    detectedIdNumber,
-  };
+    return {
+      ocrText,
+      matched,
+      matchedTokens,
+      expectedTokens,
+      detectedIdNumber,
+    };
+  } catch {
+    return {
+      ocrText: '',
+      matched: false,
+      matchedTokens: [],
+      expectedTokens: normalizeTokens(guestFullName),
+      detectedIdNumber: null,
+    };
+  }
 }
