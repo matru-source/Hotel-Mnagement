@@ -680,12 +680,6 @@ export default function KitchenDisplayAndBillingPage() {
 
         return (
         <section className="space-y-4">
-          <div className="rounded-xl bg-dark-surface border border-dark-outline-variant px-4 py-3 text-xs text-dark-on-surface-variant print:hidden">
-            <strong className="text-dark-secondary">Merged Table Billing:</strong> All unpaid orders
-            for the same table are automatically combined into one bill. Room orders (e.g., ROOM 304)
-            settle on the Reception Folio.
-          </div>
-
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start print:block">
             {/* Left 6 Cols: Unpaid Tables + Separate Paid Bills Section */}
             <div className="lg:col-span-6 space-y-5 print:hidden">
