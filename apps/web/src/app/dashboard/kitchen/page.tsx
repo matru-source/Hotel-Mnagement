@@ -612,11 +612,13 @@ export default function KitchenDisplayAndBillingPage() {
             orders: FoodOrderDto[];
             totalAmount: number;
             paymentMode: string;
+            timestamp: string;
           }
         >();
         for (const o of paidOrders) {
           const tNum = o.table?.tableNumber || 'Counter';
-          const minuteKey = ((o as any).updatedAt || o.createdAt || '').slice(0, 16);
+          const rawTs = (o as any).updatedAt || o.createdAt || '';
+          const minuteKey = rawTs.slice(0, 16);
           const gKey = `${tNum}__${o.paymentMode || ''}__${minuteKey}`;
           const existing = paidGroupsMap.get(gKey);
           if (existing) {
@@ -629,6 +631,7 @@ export default function KitchenDisplayAndBillingPage() {
               orders: [o],
               totalAmount: Number(o.totalAmount),
               paymentMode: o.paymentMode || 'PAID',
+              timestamp: rawTs,
             });
           }
         }
@@ -732,7 +735,21 @@ export default function KitchenDisplayAndBillingPage() {
                                 {grp.orders.length} {grp.orders.length === 1 ? 'Order' : 'Orders'} Merged
                               </span>
                             </div>
-                            <p className="text-xs text-dark-on-surface-variant">{summaryText}</p>
+                            <p className="text-xs text-dark-on-surface-variant">
+                              {summaryText}
+                              {grp.orders[0]?.createdAt && (
+                                <span className="ml-2 text-[11px] opacity-80">
+                                  ·{' '}
+                                  {new Date(grp.orders[0].createdAt).toLocaleString('en-IN', {
+                                    day: '2-digit',
+                                    month: 'short',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                    hour12: true,
+                                  })}
+                                </span>
+                              )}
+                            </p>
                           </div>
 
                           <div className="text-right shrink-0 space-y-1">
@@ -810,6 +827,19 @@ export default function KitchenDisplayAndBillingPage() {
                               </div>
                               <p className="text-[11px] text-dark-on-surface-variant">
                                 Paid via {pg.paymentMode}
+                                {pg.timestamp && (
+                                  <span>
+                                    {' · '}
+                                    {new Date(pg.timestamp).toLocaleString('en-IN', {
+                                      day: '2-digit',
+                                      month: 'short',
+                                      year: 'numeric',
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                      hour12: true,
+                                    })}
+                                  </span>
+                                )}
                               </p>
                             </div>
                             <div className="text-right shrink-0 space-y-1">
@@ -846,6 +876,20 @@ export default function KitchenDisplayAndBillingPage() {
                       <div className="text-[10px] text-slate-600 break-words">
                         {activeOrders.map((o) => o.orderNumber).join(', ')}
                       </div>
+                      {((activeOrders[0] as any)?.updatedAt || activeOrders[0]?.createdAt) && (
+                        <div className="text-[10px] text-slate-500">
+                          {new Date(
+                            (activeOrders[0] as any)?.updatedAt || activeOrders[0]?.createdAt,
+                          ).toLocaleString('en-IN', {
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            hour12: true,
+                          })}
+                        </div>
+                      )}
                     </div>
                     <div className="space-y-1 border-b border-dashed border-slate-400 pb-2">
                       {mergedItems.map((i) => (
